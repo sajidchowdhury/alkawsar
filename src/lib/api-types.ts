@@ -1,6 +1,6 @@
 // ─── Shared API response types ───────────────────────────────────────────────
-
-export type PriceChange = { delta: number; at: string } | null;
+// Price data is intentionally absent — the site is a catalog + quotation
+// experience: visitors browse products, build a quote and ask for rates.
 
 export type PublicCategory = {
   id: string;
@@ -25,11 +25,10 @@ export type PublicProduct = {
   hasImage: boolean;
   imageVersion: number;
   updatedAt: string;
-  prices: Record<string, { price: number; change: PriceChange }>;
 };
 
 export type PublicData = {
   products: PublicProduct[];
   categories: PublicCategory[];
-  meta: { noteBn: string; updatedAt: string; whatsapp: string; email: string };
+  meta: { whatsapp: string; email: string; updatedAt: string };
 };

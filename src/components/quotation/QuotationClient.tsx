@@ -42,6 +42,7 @@ function VariantCard({
   image,
   qty,
   unit,
+  spotlight,
   onAdd,
   onMinus,
   onUnit,
@@ -56,6 +57,7 @@ function VariantCard({
   image: string;
   qty: number;
   unit: QuoteUnit;
+  spotlight?: boolean;
   onAdd: () => void;
   onMinus: () => void;
   onUnit: (u: QuoteUnit) => void;
@@ -69,7 +71,11 @@ function VariantCard({
       transition={{ duration: 0.28 }}
       className={cn(
         "group relative flex flex-col overflow-hidden rounded-3xl border bg-white shadow-sm transition",
-        qty > 0 ? "border-gold shadow-md shadow-gold/20 ring-1 ring-gold/40" : "border-gold/25"
+        qty > 0
+          ? "border-gold shadow-md shadow-gold/20 ring-1 ring-gold/40"
+          : spotlight
+            ? "border-gold shadow-md shadow-gold/25 ring-2 ring-gold"
+            : "border-gold/25"
       )}
       data-slug={slug}
     >
@@ -82,6 +88,14 @@ function VariantCard({
           loading="lazy"
           className="absolute inset-0 h-full w-full object-contain p-2"
         />
+
+        {/* spotlight pulse — arriving from the catalog "কোটেশন চাই" button */}
+        {spotlight && (
+          <span
+            className="pointer-events-none absolute inset-0 rounded-t-3xl ring-2 ring-inset ring-gold/70 animate-ak-pulse-dot"
+            aria-hidden
+          />
+        )}
 
         <div className="absolute right-2.5 top-2.5 flex flex-col items-center rounded-2xl bg-brand-deep/85 px-3 py-1.5 backdrop-blur-sm">
           <AnimatePresence mode="popLayout" initial={false}>
@@ -197,6 +211,7 @@ export default function QuotationClient() {
   const [data, setData] = useState<PublicData | null>(null);
   const [failed, setFailed] = useState(false);
   const [activeType, setActiveType] = useState("");
+  const [focusSlug, setFocusSlug] = useState<string | null>(null);
   const [quote, setQuote] = useState<Record<string, QuoteLineState>>({});
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -205,7 +220,7 @@ export default function QuotationClient() {
   // Load the catalog once.
   useEffect(() => {
     let alive = true;
-    fetch(withBasePath("/api/prices"), { cache: "no-store" })
+    fetch(withBasePath("/api/catalog"), { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: PublicData | null) => {
         if (!alive) return;
@@ -217,6 +232,28 @@ export default function QuotationClient() {
       alive = false;
     };
   }, []);
+
+  // Arriving from the catalog's "কোটেশন চাই" button (?focus=slug):
+  // jump to that product's family and spotlight the card for a moment.
+  useEffect(() => {
+    if (!data) return;
+    const focus = new URLSearchParams(window.location.search).get("focus");
+    if (!focus) return;
+    const prod = data.products.find((p) => p.slug === focus);
+    if (!prod) return;
+    setActiveType(productTypeKey(prod));
+    setFocusSlug(prod.slug);
+    const t = window.setTimeout(() => {
+      document
+        .querySelector(`[data-slug="${CSS.escape(prod.slug)}"]`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 380);
+    const clear = window.setTimeout(() => setFocusSlug(null), 6000);
+    return () => {
+      window.clearTimeout(t);
+      window.clearTimeout(clear);
+    };
+  }, [data]);
 
   // Restore an unfinished quote draft.
   useEffect(() => {
@@ -270,6 +307,7 @@ export default function QuotationClient() {
   const totalQty = lines.reduce((sum, l) => sum + l.qty, 0);
 
   function addOne(slug: string) {
+    setFocusSlug(null);
     setQuote((q) => {
       const cur = q[slug];
       const unit = cur?.unit ?? "box";
@@ -526,6 +564,7 @@ export default function QuotationClient() {
                     image={productImageSrc(p)}
                     qty={quote[p.slug]?.qty ?? 0}
                     unit={quote[p.slug]?.unit ?? "box"}
+                    spotlight={focusSlug === p.slug}
                     onAdd={() => addOne(p.slug)}
                     onMinus={() => minusOne(p.slug)}
                     onUnit={(u) => setUnit(p.slug, u)}

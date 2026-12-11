@@ -79,7 +79,7 @@ ADMIN_PASSWORD=YOUR-STRONG-PASSWORD
 - `NEXT_PUBLIC_BASE_PATH` — **must be set before building**; it is baked into
   the app. This is what makes the site work under `/alkawsar`.
 - `ADMIN_PASSWORD` — this unlocks the owner panel (the small lock icon in the
-  footer). Use something strong; anyone with it can change the live prices.
+  footer). Use something strong; anyone with it can edit the live catalog.
 
 Also set a random admin cookie secret:
 
@@ -94,7 +94,7 @@ ADMIN_SECRET=any-long-random-string
 ```bash
 cd /var/www/alkawsar
 npm install
-npm run db:push        # creates db/custom.db and auto-seeds products/prices
+npm run db:push        # creates db/custom.db and auto-seeds the product catalog
 NEXT_PUBLIC_BASE_PATH=/alkawsar npm run build
 ```
 
@@ -108,7 +108,7 @@ The build outputs a standalone server. Verify it boots:
 PORT=3005 HOSTNAME=127.0.0.1 NODE_ENV=production node .next/standalone/server.js
 # in another terminal:
 curl -I http://127.0.0.1:3005/alkawsar        # expect HTTP/1.1 200 OK
-curl    http://127.0.0.1:3005/alkawsar/api/prices   # expect JSON with products
+curl    http://127.0.0.1:3005/alkawsar/api/catalog   # expect JSON with products
 # stop it with Ctrl+C
 ```
 
@@ -221,14 +221,14 @@ your new `/alkawsar` location is automatically served over HTTPS too.
 Open in a browser:
 
 - **https://inventoryos.xyz/alkawsar** → the landing page with the hero slider
-- Prices load automatically (green “TODAY'S PRICE” section shows rates)
-- Footer → small **lock icon** → owner panel → enter `ADMIN_PASSWORD` → update prices/stock → Save → the public page updates within seconds
+- The catalog loads automatically (green “OUR CATALOG” section shows every product, grouped by category — no prices are published anywhere)
+- Footer → small **lock icon** → owner panel → enter `ADMIN_PASSWORD` → update products/stock → Save → the public page updates within seconds
 
 Final checks from the server:
 
 ```bash
 curl -I https://inventoryos.xyz/alkawsar
-curl -s https://inventoryos.xyz/alkawsar/api/prices | head -c 200
+curl -s https://inventoryos.xyz/alkawsar/api/catalog | head -c 200
 ```
 
 ---
@@ -246,19 +246,19 @@ pm2 restart alkawsar
 
 > **One-time note for the quotation-builder update:** run `npm run db:push`
 > once after pulling — it adds the new columns (product type / kg-per-box,
-> quote WhatsApp number and e-mail) to your existing database. Prices,
-> products and owner edits are all kept. After the restart you can change
+> quote WhatsApp number and e-mail) to your existing database. Products
+> and owner edits are all kept. After the restart you can change
 > where quotations are delivered from the owner panel (“কোটেশন সেটিংস”
 > card), and the homepage “Quotation” button opens the new quote builder.
 
-Prices/stock changes do **not** need a deploy — the owner panel updates them
+Catalog/stock changes do **not** need a deploy — the owner panel updates them
 live in the database.
 
 ---
 
 ## 10. Backup the database (recommended)
 
-Everything editable (prices, stock, note) lives in one SQLite file:
+Everything editable (products, stock, categories) lives in one SQLite file:
 
 ```bash
 cp /var/www/alkawsar/db/custom.db /root/backups/custom-$(date +%F).db
@@ -280,7 +280,7 @@ crontab -e
 |---|---|
 | `/alkawsar` returns nginx 404 | The `location /alkawsar` block is missing, or nginx wasn't reloaded → step 6 |
 | Page loads but CSS/JS/images 404 | The site was built without `NEXT_PUBLIC_BASE_PATH=/alkawsar` → rebuild (step 4) |
-| Prices section stuck on loading | API fails: run `npm run db:push`, check `DATABASE_URL` is an absolute path, check `pm2 logs alkawsar` |
+| Catalog section stuck on loading | API fails: run `npm run db:push`, check `DATABASE_URL` is an absolute path, check `pm2 logs alkawsar` |
 | Owner panel password rejected | The `ADMIN_PASSWORD` in `.env` on the VPS is different from the one you type; after changing it, `pm2 restart alkawsar` |
 | App crashed | `pm2 logs alkawsar --lines 50`; most common: port 3005 already used — change `PORT` in the pm2 command and the nginx `proxy_pass` |
 | Changed `.env` but nothing changed | Env changes need a restart: `pm2 restart alkawsar` (and a rebuild for `NEXT_PUBLIC_BASE_PATH`) |

@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { MessageCircle } from "lucide-react";
-import { whatsappLink, DEFAULT_ORDER_MESSAGE } from "@/lib/tiers";
+import Link from "next/link";
+import { ScrollText } from "lucide-react";
 
 /** Mobile bottom quick-action bar — appears after scrolling past the hero. */
 export default function StickyBar() {
@@ -30,24 +30,24 @@ export default function StickyBar() {
             <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => document.getElementById("prices")?.scrollIntoView({ behavior: "smooth" })}
+                onClick={() =>
+                  document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })
+                }
                 className="flex-1 text-left"
-                aria-label="দামের সেকশনে যান"
+                aria-label="পণ্যের ক্যাটালগে যান"
               >
                 <p className="font-bengali text-[13px] font-bold text-cream leading-tight">
-                  আজকের দাম দেখুন
+                  আমাদের সব পণ্য দেখুন
                 </p>
-                <p className="text-[11px] text-gold-light/90">সুক্কারি · শামিয়া — লাইভ রেট</p>
+                <p className="text-[11px] text-gold-light/90">ক্যাটাগরি-ভিত্তিক ক্যাটালগ</p>
               </button>
-              <a
-                href={whatsappLink(DEFAULT_ORDER_MESSAGE)}
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                href="/quotation"
                 className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-gold px-5 py-2.5 font-bold text-[13px] text-brand-deep shadow-lg shadow-black/25 active:scale-95 transition"
               >
-                <MessageCircle size={16} />
-                WhatsApp
-              </a>
+                <ScrollText size={16} />
+                Quotation
+              </Link>
             </div>
           </div>
         </motion.div>

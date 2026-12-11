@@ -1,8 +1,10 @@
 // ─── Quote builder domain logic (used by the /quotation page) ─────────────────
+// The list carries products and quantities only — rates are never shown on
+// the site; the owner replies personally once the quote arrives.
 
 import type { PublicCategory, PublicProduct } from "@/lib/api-types";
-import { categoryLabelBn, ladderTierForBoxes, type TierDef } from "@/lib/tiers";
-import { formatTaka, toBn } from "@/lib/bn";
+import { categoryLabelBn } from "@/lib/tiers";
+import { toBn } from "@/lib/bn";
 
 export type QuoteUnit = "box" | "kg";
 
@@ -50,29 +52,6 @@ export function kgPerBoxOf(p: PublicProduct): number {
   return p.kgPerBox > 0 ? p.kgPerBox : 3;
 }
 
-export type LineEstimate = { tier: TierDef; unitPrice: number; total: number };
-
-/**
- * Tier-aware estimated price for one quote line. Box lines price per box;
- * kg lines take the matching tier's box price divided by the box weight.
- * Returns null when the owner has not set a price yet.
- */
-export function lineEstimate(
-  p: PublicProduct,
-  qty: number,
-  unit: QuoteUnit
-): LineEstimate | null {
-  if (qty <= 0) return null;
-  const kgPerBox = kgPerBoxOf(p);
-  const boxEquiv = unit === "box" ? qty : Math.max(1, Math.round(qty / kgPerBox));
-  const tier = ladderTierForBoxes(boxEquiv);
-  const boxPrice = p.prices[tier.id]?.price ?? 0;
-  if (boxPrice <= 0) return null;
-  if (unit === "box") return { tier, unitPrice: boxPrice, total: boxPrice * qty };
-  const perKg = Math.round(boxPrice / kgPerBox);
-  return { tier, unitPrice: perKg, total: perKg * qty };
-}
-
 export function unitLabelBn(unit: QuoteUnit): string {
   return unit === "box" ? "বাক্স" : "কেজি";
 }
@@ -81,39 +60,19 @@ export function unitLabelEn(unit: QuoteUnit): string {
   return unit === "box" ? "Box" : "Kg";
 }
 
-/** Estimated grand total across all lines (null when any line is unpriced). */
-export function quoteTotal(lines: QuoteLine[]): { total: number; hasUnpriced: boolean } {
-  let total = 0;
-  let hasUnpriced = false;
-  for (const l of lines) {
-    const est = lineEstimate(l.product, l.qty, l.unit);
-    if (est) total += est.total;
-    else hasUnpriced = true;
-  }
-  return { total, hasUnpriced };
-}
-
 /** The message body sent to WhatsApp / e-mail for a quote. */
-export function buildQuoteMessage(lines: QuoteLine[], total: number, hasUnpriced: boolean): string {
+export function buildQuoteMessage(lines: QuoteLine[]): string {
   const divider = "──────────────";
-  const rows = lines.map((l, i) => {
-    const est = lineEstimate(l.product, l.qty, l.unit);
-    const head = `${toBn(i + 1)}) ${l.product.nameBn} — ${toBn(l.qty)} ${unitLabelBn(l.unit)}`;
-    const priceLine = est
-      ? `দাম: ${formatTaka(est.unitPrice)}/${unitLabelBn(l.unit)} · মোট ${formatTaka(est.total)}`
-      : "দাম: আপডেট হয়নি — দয়া করে জানাবেন";
-    return `${head}\n${priceLine}`;
-  });
-  const parts = [
+  const rows = lines.map(
+    (l, i) => `${toBn(i + 1)}) ${l.product.nameBn} — ${toBn(l.qty)} ${unitLabelBn(l.unit)}`
+  );
+  return [
     "AL-KAWSAR — কোটেশন অনুরোধ",
     divider,
     ...rows,
     divider,
-    `আনুমানিক মোট: ${formatTaka(total)}`,
-  ];
-  if (hasUnpriced) parts.push("(কিছু পণ্যের দাম আপডেট হয়নি)");
-  parts.push("(চূড়ান্ত দাম টিয়ার ও স্টক অনুযায়ী নির্ধারিত হবে)");
-  return parts.join("\n");
+    "এই তালিকার জন্য সেরা দামটা জানাবেন প্লিজ।",
+  ].join("\n");
 }
 
 /** wa.me deep link for a quote (number = digits with country code, no "+"). */

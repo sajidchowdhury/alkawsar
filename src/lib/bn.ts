@@ -6,19 +6,6 @@ export function toBn(input: string | number): string {
   return String(input).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]);
 }
 
-/** Formats a number as Bengali-taka, e.g. 2150 → "৳২,১৫০". */
-export function formatTaka(n: number): string {
-  const safe = Math.max(0, Math.round(Number.isFinite(n) ? n : 0));
-  const digits = String(safe);
-  let out = "";
-  for (let i = 0; i < digits.length; i++) {
-    const posFromEnd = digits.length - i;
-    out += digits[i];
-    if (posFromEnd > 1 && posFromEnd % 3 === 1) out += ",";
-  }
-  return "৳" + toBn(out);
-}
-
 const BN_MONTHS = [
   "জানুয়ারি",
   "ফেব্রুয়ারি",

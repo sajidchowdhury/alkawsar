@@ -16,15 +16,13 @@ import {
   X,
 } from "lucide-react";
 import { handleImgError, productImageSrc } from "@/lib/images";
-import { formatTaka, toBn } from "@/lib/bn";
+import { toBn } from "@/lib/bn";
 import { PHONE_TEL } from "@/lib/tiers";
 import { withBasePath } from "@/lib/base-path";
 import { cn } from "@/lib/utils";
 import {
   buildQuoteMessage,
-  lineEstimate,
   mailtoQuoteLink,
-  quoteTotal,
   unitLabelBn,
   whatsappQuoteLink,
   type QuoteLine,
@@ -63,7 +61,7 @@ export default function QuoteSummary({
   onSend: () => void;
 }) {
   useLockBody(open);
-  const { total, hasUnpriced } = useMemo(() => quoteTotal(lines), [lines]);
+  const totalUnits = useMemo(() => lines.reduce((sum, l) => sum + l.qty, 0), [lines]);
 
   return (
     <AnimatePresence>
@@ -121,9 +119,7 @@ export default function QuoteSummary({
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {lines.map((l, idx) => {
-                    const est = lineEstimate(l.product, l.qty, l.unit);
-                    return (
+                  {lines.map((l, idx) => (
                       <motion.div
                         layout
                         key={l.product.slug}
@@ -183,29 +179,14 @@ export default function QuoteSummary({
                                   <Plus size={13} />
                                 </button>
                               </div>
-                              <div className="text-right">
-                                {est ? (
-                                  <>
-                                    <p className="font-bengali text-sm font-bold text-brand">
-                                      {formatTaka(est.total)}
-                                    </p>
-                                    <p className="font-bengali text-[10px] text-stone-warm">
-                                      {formatTaka(est.unitPrice)}/{unitLabelBn(l.unit)} ·{" "}
-                                      {est.tier.labelBn}
-                                    </p>
-                                  </>
-                                ) : (
-                                  <p className="font-bengali text-[11px] font-semibold text-stone-warm">
-                                    দাম পাঠানোর সময় নির্ধারণ হবে
-                                  </p>
-                                )}
-                              </div>
+                              <span className="rounded-full border border-gold/50 bg-gold/10 px-2.5 py-1 font-bengali text-[11px] font-bold text-brand-deep">
+                                প্যাক {l.product.packSizeBn || "৩ কেজি"}
+                              </span>
                             </div>
                           </div>
                         </div>
                       </motion.div>
-                    );
-                  })}
+                    ))}
                 </div>
               )}
             </div>
@@ -215,16 +196,12 @@ export default function QuoteSummary({
               <div className="border-t border-gold/25 bg-linen px-5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] pt-3.5">
                 <div className="flex items-end justify-between gap-2">
                   <p className="font-bengali text-xs text-stone-warm">
-                    {toBn(lines.length)} আইটেম · আনুমানিক
+                    {toBn(lines.length)} আইটেম · মোট {toBn(totalUnits)} ইউনিট
                   </p>
-                  <p className="font-bengali text-2xl font-bold leading-none text-brand">
-                    {formatTaka(total)}
-                  </p>
+                  <p className="font-bengali text-xs font-bold text-brand">পাঠান, সাড়া দ্রুত</p>
                 </div>
                 <p className="mt-1 font-bengali text-[10px] leading-relaxed text-stone-warm">
-                  {hasUnpriced
-                    ? "কিছু পণ্যের দাম আপডেট হয়নি — চূড়ান্ত দাম যাচাই করে জানানো হবে।"
-                    : "চূড়ান্ত দাম টিয়ার ও স্টক অনুযায়ী নির্ধারিত হবে।"}
+                  তালিকা পাঠালেই সেরা অফারটা জানিয়ে দেওয়া হবে ইনশাআল্লাহ।
                 </p>
                 <button
                   type="button"
@@ -272,11 +249,7 @@ export function ConfirmSend({
   onSent: () => void;
 }) {
   useLockBody(open);
-  const { total } = useMemo(() => quoteTotal(lines), [lines]);
-  const message = useMemo(
-    () => buildQuoteMessage(lines, total, quoteTotal(lines).hasUnpriced),
-    [lines, total]
-  );
+  const message = useMemo(() => buildQuoteMessage(lines), [lines]);
 
   function sendVia(channel: "whatsapp" | "email") {
     if (channel === "whatsapp" && whatsapp) {
@@ -342,10 +315,6 @@ export function ConfirmSend({
               <div className="mx-auto mt-4 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-gold/30 bg-brand-deep/50 px-4 py-2 text-[11px]">
                 <span className="font-bengali font-bold text-gold-light">
                   {toBn(itemCount)} আইটেম · {toBn(totalQty)} ইউনিট
-                </span>
-                <span className="text-cream/40">·</span>
-                <span className="font-bengali font-bold text-gold-light">
-                  আনুমানিক {formatTaka(total)}
                 </span>
               </div>
 

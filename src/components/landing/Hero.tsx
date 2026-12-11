@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { BadgeCheck, ChevronLeft, ChevronRight, HandCoins, MessageCircle, ScrollText, Truck } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, MessageCircle, ScrollText, Truck } from "lucide-react";
 import LogoMark from "./LogoMark";
 import { whatsappLink, DEFAULT_ORDER_MESSAGE } from "@/lib/tiers";
 import { withBasePath } from "@/lib/base-path";
@@ -241,8 +241,8 @@ export default function Hero() {
           transition={{ delay: 1.05, duration: 0.6 }}
           className="mt-2 text-sm text-cream/75 max-w-md mx-auto leading-relaxed"
         >
-          সরাসরি ইমপোর্টার সূত্র থেকে সুক্কারি, শামিয়াসহ প্রিমিয়াম খেজুর — গ্রেড যা বলি, ঠিক তা-ই পাবেন; দাম যা দেখছেন,
-          সেটাই চূড়ান্ত।
+          সরাসরি ইমপোর্টার সূত্র থেকে সুক্কারি, শামিয়াসহ প্রিমিয়াম খেজুর — গ্রেড যা বলি, ঠিক তা-ই পাবেন।
+          পছন্দের পণ্য বেছে কোটেশন চান, সাড়া পাবেন দ্রুত।
         </motion.p>
 
         {/* CTAs */}
@@ -284,7 +284,7 @@ export default function Hero() {
             <BadgeCheck size={14} className="text-gold" /> যাচাইযোগ্য গ্রেড
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <HandCoins size={14} className="text-gold" /> স্বচ্ছ দাম
+            <ScrollText size={14} className="text-gold" /> দ্রুত কোটেশন
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Truck size={14} className="text-gold" /> নির্ভরযোগ্য ডেলিভারি

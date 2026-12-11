@@ -5,7 +5,7 @@ import { withBasePath } from "@/lib/base-path";
 import type { PublicData } from "@/lib/api-types";
 import Hero from "./Hero";
 import Ticker from "./Ticker";
-import PriceSection from "./PriceSection";
+import ProductShowcase from "./ProductShowcase";
 import TrustSection from "./TrustSection";
 import StorySection from "./StorySection";
 import OrderSection from "./OrderSection";
@@ -19,7 +19,7 @@ export default function Landing() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(withBasePath("/api/prices"), { cache: "no-store" });
+      const res = await fetch(withBasePath("/api/catalog"), { cache: "no-store" });
       if (!res.ok) return;
       const json = (await res.json()) as PublicData;
       setData(json);
@@ -50,7 +50,7 @@ export default function Landing() {
     <div className="min-h-screen flex flex-col bg-cream text-ink">
       <Hero />
       <Ticker />
-      <PriceSection data={data} />
+      <ProductShowcase data={data} />
       <TrustSection />
       <StorySection />
       <OrderSection />

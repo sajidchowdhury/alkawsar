@@ -1,13 +1,13 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { BadgeCheck, BellRing, HandCoins, Truck } from "lucide-react";
+import { BadgeCheck, BellRing, ScrollText, Truck } from "lucide-react";
 
 const RULES = [
   {
     n: "১",
-    title: "দাম যেমন আছে, তেমনই বলি",
-    desc: "লুকানো চার্জ নেই, ফুসলা ছাড় নেই। তালিকার দামই একই টিয়ারে সবার জন্য এক।",
+    title: "সোজা উত্তর, সাথে সাথে",
+    desc: "কোটেশন চাইলে দ্রুত জানিয়ে দিই — দেরি করে অপেক্ষায় রাখি না।",
   },
   {
     n: "২",
@@ -28,9 +28,9 @@ const PILLARS = [
     desc: "A/B গ্রেড স্পষ্ট চিহ্নিত — ডেলিভারিতে বক্স খুলে নিজে মিলিয়ে নিন।",
   },
   {
-    icon: HandCoins,
-    title: "স্বচ্ছ দাম",
-    desc: "এই পেজের দামই চূড়ান্ত — আলোচনার ফাঁক নেই, চাপও নেই।",
+    icon: ScrollText,
+    title: "দ্রুত কোটেশন",
+    desc: "পণ্য বেছে তালিকা পাঠান — সেরা অফারটা জানিয়ে দিই খুব দ্রুত।",
   },
   {
     icon: Truck,

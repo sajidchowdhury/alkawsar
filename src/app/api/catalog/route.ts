@@ -4,29 +4,20 @@ import { ensureSeed } from "@/lib/seed";
 
 export const dynamic = "force-dynamic";
 
-/** Public price feed — the single source of truth the website displays. */
+/**
+ * Public catalog feed — the single source of truth the website displays.
+ * Products and categories only; rates are never published — visitors ask
+ * for them through the quotation flow.
+ */
 export async function GET() {
   try {
     await ensureSeed();
 
-    const [products, meta, history, categories] = await Promise.all([
-      db.product.findMany({ include: { prices: true }, orderBy: { sortOrder: "asc" } }),
+    const [products, meta, categories] = await Promise.all([
+      db.product.findMany({ orderBy: { sortOrder: "asc" } }),
       db.siteMeta.findUnique({ where: { id: "main" } }),
-      db.priceHistory.findMany({ orderBy: { createdAt: "desc" }, take: 300 }),
       db.category.findMany({ orderBy: { sortOrder: "asc" } }),
     ]);
-
-    // Latest change per product+tier (history is newest-first).
-    const latestChange = new Map<string, { delta: number; at: string }>();
-    for (const h of history) {
-      const key = `${h.productId}:${h.tierId}`;
-      if (!latestChange.has(key)) {
-        latestChange.set(key, {
-          delta: h.newPrice - h.oldPrice,
-          at: h.createdAt.toISOString(),
-        });
-      }
-    }
 
     const data = {
       products: products.map((p) => ({
@@ -44,12 +35,6 @@ export async function GET() {
         hasImage: Boolean(p.imageData),
         imageVersion: p.imageVersion,
         updatedAt: p.updatedAt.toISOString(),
-        prices: Object.fromEntries(
-          p.prices.map((pr) => [
-            pr.tierId,
-            { price: pr.price, change: latestChange.get(`${p.id}:${pr.tierId}`) ?? null },
-          ])
-        ),
       })),
       categories: categories.map((c) => ({
         id: c.id,
@@ -59,7 +44,6 @@ export async function GET() {
         imagePath: c.imagePath,
       })),
       meta: {
-        noteBn: meta?.noteBn ?? "",
         whatsapp: meta?.whatsapp ?? "",
         email: meta?.email ?? "",
         updatedAt: (meta?.updatedAt ?? new Date()).toISOString(),
@@ -68,7 +52,7 @@ export async function GET() {
 
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
-    console.error("GET /api/prices failed", err);
-    return NextResponse.json({ error: "দাম লোড করা যায়নি" }, { status: 500 });
+    console.error("GET /api/catalog failed", err);
+    return NextResponse.json({ error: "পণ্যের তালিকা লোড করা যায়নি" }, { status: 500 });
   }
 }

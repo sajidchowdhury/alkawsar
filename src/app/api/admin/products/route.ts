@@ -28,7 +28,7 @@ function slugify(input: string): string {
   return base || "product";
 }
 
-/** Owner-only: add a new product (prices start unset — fill them in the grid). */
+/** Owner-only: add a new product (appears in the catalog immediately). */
 export async function POST(req: NextRequest) {
   if (!isValidAdminCookie(req.cookies.get(ADMIN_COOKIE_NAME)?.value)) {
     return NextResponse.json({ ok: false, error: "অনুমতি নেই" }, { status: 401 });
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/** Owner-only: remove a product (its prices and history go with it). */
+/** Owner-only: remove a product from the catalog. */
 export async function DELETE(req: NextRequest) {
   if (!isValidAdminCookie(req.cookies.get(ADMIN_COOKIE_NAME)?.value)) {
     return NextResponse.json({ ok: false, error: "অনুমতি নেই" }, { status: 401 });

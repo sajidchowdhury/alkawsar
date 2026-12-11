@@ -1,14 +1,12 @@
 // ─── Keeps the catalog in sync with PRODUCTS_DEF ────────────────────────────
 // Versioned seeding: when SEED_VERSION increases, new/renamed seed products are
 // added to (or corrected in) existing databases — including the one already
-// running on the VPS. Prices the owner edited are never overwritten, and
-// products the owner deleted are not resurrected once the version is applied.
+// running on the VPS. Owner edits are never overwritten, and products the
+// owner deleted are not resurrected once the version has been applied.
 
 import { db } from "@/lib/db";
 import {
   PRODUCTS_DEF,
-  DEFAULT_PRICES,
-  TIERS,
   SEED_VERSION,
   DEFAULT_CATEGORIES,
   DEFAULT_QUOTE_WHATSAPP,
@@ -70,12 +68,6 @@ export async function ensureSeed(): Promise<void> {
             kgPerBox: p.kgPerBox,
             packSizeBn: p.packSizeBn,
             sortOrder: p.sortOrder,
-            prices: {
-              create: TIERS.map((t) => ({
-                tierId: t.id,
-                price: DEFAULT_PRICES[p.slug]?.[t.id] ?? 0,
-              })),
-            },
           },
         });
       }
@@ -98,7 +90,6 @@ export async function ensureSeed(): Promise<void> {
         },
         create: {
           id: "main",
-          noteBn: "",
           whatsapp: DEFAULT_QUOTE_WHATSAPP,
           email: DEFAULT_QUOTE_EMAIL,
           seedVersion: SEED_VERSION,

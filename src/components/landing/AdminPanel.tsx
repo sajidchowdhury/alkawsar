@@ -19,28 +19,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import { TIERS, categoryLabelBn, effectiveCategories } from "@/lib/tiers";
+import { categoryLabelBn, effectiveCategories } from "@/lib/tiers";
 import { withBasePath } from "@/lib/base-path";
 import { categoryImageSrc, fileToCompressedDataUrl, handleImgError, productImageSrc } from "@/lib/images";
 import { toBn } from "@/lib/bn";
 import { cn } from "@/lib/utils";
 import type { PublicData } from "@/lib/api-types";
-
-type PriceGrid = Record<string, Record<string, string>>;
-
-function gridFromData(data: PublicData | null): PriceGrid {
-  const grid: PriceGrid = {};
-  for (const p of data?.products ?? []) {
-    const row: Record<string, string> = {};
-    for (const t of TIERS) {
-      // Unset prices (0) show as empty inputs — cleaner for brand-new products.
-      row[t.id] = p.prices[t.id]?.price ? String(p.prices[t.id].price) : "";
-    }
-    grid[p.slug] = row;
-  }
-  return grid;
-}
 
 export default function AdminPanel({
   open,
@@ -59,8 +43,6 @@ export default function AdminPanel({
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [grid, setGrid] = useState<PriceGrid>(() => gridFromData(data));
-  const [note, setNote] = useState("");
   const [stocks, setStocks] = useState<Record<string, boolean>>({});
   const [packSizes, setPackSizes] = useState<Record<string, string>>({});
   const [uploadingSlug, setUploadingSlug] = useState<string | null>(null);
@@ -103,8 +85,6 @@ export default function AdminPanel({
   function syncFormFromData() {
     const d = dataRef.current;
     if (!d) return;
-    setGrid(gridFromData(d));
-    setNote(d.meta.noteBn ?? "");
     const s: Record<string, boolean> = {};
     const pk: Record<string, string> = {};
     const ty: Record<string, { typeBn: string; typeEn: string }> = {};
@@ -183,14 +163,6 @@ export default function AdminPanel({
     setSaving(true);
     setSavedCount(null);
     try {
-      const prices: Record<string, Record<string, number>> = {};
-      for (const [slug, row] of Object.entries(grid)) {
-        prices[slug] = {};
-        for (const [tierId, raw] of Object.entries(row)) {
-          const n = Number(String(raw).trim());
-          if (Number.isFinite(n) && n >= 0) prices[slug][tierId] = Math.round(n);
-        }
-      }
       const stock: Record<string, string> = {};
       for (const [slug, ok] of Object.entries(stocks)) stock[slug] = ok ? "available" : "coming";
       const packSizesOut: Record<string, string> = {};
@@ -206,14 +178,14 @@ export default function AdminPanel({
         };
       }
 
-      const res = await fetch(withBasePath("/api/admin/prices"), {
+      const res = await fetch(withBasePath("/api/admin/catalog"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prices, stock, packSizes: packSizesOut, types: typesOut, noteBn: note }),
+        body: JSON.stringify({ stock, packSizes: packSizesOut, types: typesOut }),
       });
       const json = await res.json();
       if (res.ok && json.ok) {
-        toast.success("দাম হালনাগাদ হয়েছে — ওয়েবসাইটে এখনই দেখা যাবে");
+        toast.success("ক্যাটালগ হালনাগাদ হয়েছে — ওয়েবসাইটে এখনই দেখা যাবে");
         setSavedCount(json.changed ?? 0);
         onSaved();
       } else {
@@ -332,7 +304,7 @@ export default function AdminPanel({
       });
       const json = await res.json();
       if (res.ok && json.ok) {
-        toast.success(`"${addNameBn}" যোগ হয়েছে — এখন দাম বসিয়ে সেভ করুন`);
+        toast.success(`"${addNameBn}" যোগ হয়েছে — ক্যাটালগে এখনই দেখা যাবে`);
         resetAddForm();
         onSaved();
       } else {
@@ -346,7 +318,7 @@ export default function AdminPanel({
   }
 
   async function handleDeleteProduct(slug: string, nameBn: string) {
-    if (!window.confirm(`"${nameBn}" পণ্যটি মুছে ফেলবেন? এর দাম-ইতিহাসও মুছে যাবে।`)) return;
+    if (!window.confirm(`"${nameBn}" পণ্যটি মুছে ফেলবেন? সাইটের ক্যাটালগ থেকেও সরে যাবে।`)) return;
     setDeletingSlug(slug);
     try {
       const res = await fetch(withBasePath(`/api/admin/products?slug=${encodeURIComponent(slug)}`), {
@@ -491,7 +463,7 @@ export default function AdminPanel({
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gold/25 bg-cream/95 backdrop-blur px-5 py-3.5">
               <div>
                 <h2 className="font-bengali text-base font-bold text-brand">মালিক প্যানেল</h2>
-                <p className="text-[11px] text-stone-warm">দাম পরিবর্তন করে সেভ করলেই সাইট আপডেট হবে</p>
+                <p className="text-[11px] text-stone-warm">পণ্য ও ক্যাটাগরি পরিবর্তন করে সেভ করলেই সাইট আপডেট হবে</p>
               </div>
               <button
                 type="button"
@@ -711,34 +683,6 @@ export default function AdminPanel({
                         </div>
                       </div>
                     </div>
-
-                    <div className="mt-3 grid grid-cols-2 gap-2.5">
-                      {TIERS.map((t) => (
-                        <div key={t.id} className="space-y-1">
-                          <Label htmlFor={`${p.slug}-${t.id}`} className="text-[11px] text-stone-warm">
-                            {t.labelBn}{" "}
-                            <span className="text-gold-deep font-semibold">
-                              ({t.max ? `${toBn(t.min)}–${toBn(t.max)}` : `${toBn(t.min)}+`})
-                            </span>
-                          </Label>
-                          <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gold-deep">
-                              ৳
-                            </span>
-                            <Input
-                              id={`${p.slug}-${t.id}`}
-                              inputMode="numeric"
-                              value={grid[p.slug]?.[t.id] ?? ""}
-                              onChange={(e) => {
-                                const v = e.target.value.replace(/[^0-9]/g, "");
-                                setGrid((g) => ({ ...g, [p.slug]: { ...g[p.slug], [t.id]: v } }));
-                              }}
-                              className="h-11 pl-7 text-sm font-semibold"
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
                   </div>
                 ))}
 
@@ -911,7 +855,7 @@ export default function AdminPanel({
                     <h3 className="font-bengali text-sm font-bold text-brand">ক্যাটাগরি ম্যানেজমেন্ট</h3>
                   </div>
                   <p className="pb-3 text-[10px] leading-relaxed text-stone-warm">
-                    নতুন ক্যাটাগরি বানালে সাইটের MENU-তে সাথে সাথে দেখা যাবে — পণ্য যোগ করে দাম বসালেই তালিকায় চলে আসবে।
+                    নতুন ক্যাটাগরি বানালে হোমপেজের ক্যাটালগে সাথে সাথে দেখা যাবে — পণ্য যোগ করলেই তালিকায় চলে আসবে।
                   </p>
 
                   {/* category rows */}
@@ -1119,20 +1063,6 @@ export default function AdminPanel({
                   </Button>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="admin-note" className="text-xs">
-                    দ্রষ্টব্য — সাইটের দামের সেকশনে দেখাবে (ঐচ্ছিক)
-                  </Label>
-                  <Textarea
-                    id="admin-note"
-                    rows={2}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="যেমন: নতুন চালান এসেছে — দাম হালনাগাদ"
-                    className="text-sm"
-                  />
-                </div>
-
                 <Button
                   type="button"
                   onClick={handleSave}
@@ -1142,10 +1072,10 @@ export default function AdminPanel({
                   {saving ? <Loader2 className="animate-spin" size={18} /> : "সেভ করুন"}
                 </Button>
 
-                {savedCount !== null && (
+                {savedCount !== null && savedCount > 0 && (
                   <p className="flex items-center justify-center gap-1.5 text-xs font-semibold text-brand">
                     <CheckCircle2 size={14} />
-                    {toBn(savedCount)} টি দাম পরিবর্তন সংরক্ষিত হয়েছে
+                    {toBn(savedCount)} টি পরিবর্তন সংরক্ষিত হয়েছে
                   </p>
                 )}
 

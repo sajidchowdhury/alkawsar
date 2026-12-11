@@ -1,49 +1,8 @@
 // ─── AL-KAWSAR shared business definitions ───────────────────────────────────
-// Tier structure mirrors the printed Bengali price card.
+// The site shows a catalog and collects quotation requests — no prices are
+// published anywhere. Rates are shared personally after a quote arrives.
 
 import type { PublicCategory } from "@/lib/api-types";
-
-export type TierDef = {
-  id: string;
-  labelBn: string;
-  buyerBn: string;
-  min: number;
-  max: number | null;
-  featured?: boolean;
-};
-
-export const TIERS: TierDef[] = [
-  { id: "sample", labelBn: "স্যাম্পল", buyerBn: "পরীক্ষা ক্রেতা", min: 2, max: 2 },
-  {
-    id: "retail_direct",
-    labelBn: "রিটেইলার সরাসরি",
-    buyerBn: "ছোট দোকান",
-    min: 1,
-    max: 4,
-    featured: true,
-  },
-  { id: "retail_bulk", labelBn: "রিটেইলার বাল্ক", buyerBn: "মাঝারি দোকান", min: 5, max: 19 },
-  { id: "retail_volume", labelBn: "রিটেইলার ভলিউম", buyerBn: "বড় দোকান", min: 20, max: null },
-  {
-    id: "dist_std",
-    labelBn: "ডিস্ট্রিবিউটর স্ট্যান্ডার্ড",
-    buyerBn: "পাইকারি বিক্রেতা",
-    min: 10,
-    max: 49,
-  },
-  { id: "dist_bulk", labelBn: "ডিস্ট্রিবিউটর বাল্ক", buyerBn: "বাল্ক ক্রেতা", min: 50, max: null },
-];
-
-export const TIER_IDS = TIERS.map((t) => t.id);
-
-/** Canonical ladder used by the price calculator (by box count). */
-export function ladderTierForBoxes(n: number): TierDef {
-  if (n === 2) return TIERS[0]; // sample rate
-  if (n <= 4) return TIERS[1]; // retailer direct
-  if (n <= 19) return TIERS[2]; // retailer bulk
-  if (n <= 49) return TIERS[3]; // retailer volume
-  return TIERS[5]; // distributor bulk
-}
 
 export type ProductDef = {
   slug: string;
@@ -59,7 +18,7 @@ export type ProductDef = {
   sortOrder: number;
 };
 
-/** Product categories shown on the site (menu picker circles). */
+/** Product categories shown on the site (catalog filter chips). */
 export const CATEGORIES: { id: string; labelBn: string; image: string }[] = [
   { id: "dates", labelBn: "খেজুর", image: "/images/categories/dates.png" },
   { id: "other", labelBn: "অন্যান্য পণ্য", image: "/images/categories/other.png" },
@@ -73,7 +32,7 @@ export const CATEGORY_IDS = CATEGORIES.map((c) => c.id);
  */
 export const DEFAULT_CATEGORIES = CATEGORIES;
 
-/** Fallback shown before /api/prices responds or if the feed lacks categories. */
+/** Fallback shown before /api/catalog responds or if the feed lacks categories. */
 export const FALLBACK_CATEGORIES: PublicCategory[] = CATEGORIES.map((c) => ({
   id: c.id,
   labelBn: c.labelBn,
@@ -115,7 +74,7 @@ export const PRODUCTS_DEF: ProductDef[] = [
     nameBn: "সুক্কারি হার্ড",
     nameEn: "Sukkari Hard",
     gradeBn: "B গ্রেড",
-    descBn: "শক্ত ও মসৃণ দানা — দীর্ঘ সংরক্ষণেও দাম ধরে রাখে।",
+    descBn: "শক্ত ও মসৃণ দানা — দীর্ঘ সংরক্ষণেও ভালো থাকে।",
     category: "dates",
     typeBn: "সুক্কারি",
     typeEn: "Sukkari",
@@ -138,36 +97,6 @@ export const PRODUCTS_DEF: ProductDef[] = [
   },
 ];
 
-/** Starting prices copied from the printed price card. */
-export const DEFAULT_PRICES: Record<string, Record<string, number>> = {
-  juicy: {
-    sample: 1960,
-    retail_direct: 2150,
-    retail_bulk: 2100,
-    retail_volume: 2080,
-    dist_std: 2080,
-    dist_bulk: 2050,
-  },
-  hard: {
-    sample: 1860,
-    retail_direct: 2050,
-    retail_bulk: 2000,
-    retail_volume: 1980,
-    dist_std: 1980,
-    dist_bulk: 1950,
-  },
-  shamia: {
-    sample: 1690,
-    retail_direct: 1850,
-    retail_bulk: 1800,
-    retail_volume: 1780,
-    dist_std: 1780,
-    dist_bulk: 1750,
-  },
-};
-
-export const QUICK_BOXES = [2, 5, 10, 20, 50];
-
 export const WHATSAPP_NUMBER = "8801731779724";
 export const PHONE_DISPLAY = "01731 779724";
 export const PHONE_TEL = "+8801731779724";
@@ -181,4 +110,4 @@ export function whatsappLink(message: string): string {
 }
 
 export const DEFAULT_ORDER_MESSAGE =
-  "আসসালামু আলাইকুম। আমি AL-KAWSAR ওয়েবসাইট থেকে খেজুরের দাম দেখে অর্ডার করতে চাই। বিস্তারিত জানাবেন প্লিজ।";
+  "আসসালামু আলাইকুম। আমি AL-KAWSAR ওয়েবসাইটের ক্যাটালগ দেখে যোগাযোগ করছি। পণ্য সম্পর্কে বিস্তারিত জানাবেন প্লিজ।";
