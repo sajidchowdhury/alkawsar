@@ -52,6 +52,9 @@ export type ProductDef = {
   gradeBn: string;
   descBn: string;
   category: string;
+  typeBn: string;
+  typeEn: string;
+  kgPerBox: number;
   packSizeBn: string;
   sortOrder: number;
 };
@@ -91,7 +94,7 @@ export function categoryLabelBn(id: string, list?: PublicCategory[] | null): str
 }
 
 /** Seed catalog — bump SEED_VERSION to push new/renamed items to existing databases. */
-export const SEED_VERSION = 3;
+export const SEED_VERSION = 4;
 
 export const PRODUCTS_DEF: ProductDef[] = [
   {
@@ -101,6 +104,9 @@ export const PRODUCTS_DEF: ProductDef[] = [
     gradeBn: "A গ্রেড",
     descBn: "নরম, রসালো ও মিষ্টি — তাজা ফসলের সেরা দানা।",
     category: "dates",
+    typeBn: "সুক্কারি",
+    typeEn: "Sukkari",
+    kgPerBox: 3,
     packSizeBn: "৩ কেজি",
     sortOrder: 1,
   },
@@ -111,6 +117,9 @@ export const PRODUCTS_DEF: ProductDef[] = [
     gradeBn: "B গ্রেড",
     descBn: "শক্ত ও মসৃণ দানা — দীর্ঘ সংরক্ষণেও দাম ধরে রাখে।",
     category: "dates",
+    typeBn: "সুক্কারি",
+    typeEn: "Sukkari",
+    kgPerBox: 3,
     packSizeBn: "৩ কেজি",
     sortOrder: 2,
   },
@@ -121,6 +130,9 @@ export const PRODUCTS_DEF: ProductDef[] = [
     gradeBn: "প্রিমিয়াম",
     descBn: "মাঝারি নরম ও সুন্দর মিষ্টি — সুক্কারির পরই ক্রেতাদের পছন্দ।",
     category: "dates",
+    typeBn: "শামিয়া",
+    typeEn: "Shamia",
+    kgPerBox: 3,
     packSizeBn: "৩ কেজি",
     sortOrder: 3,
   },
@@ -159,6 +171,10 @@ export const QUICK_BOXES = [2, 5, 10, 20, 50];
 export const WHATSAPP_NUMBER = "8801731779724";
 export const PHONE_DISPLAY = "01731 779724";
 export const PHONE_TEL = "+8801731779724";
+
+/** Defaults seeded into SiteMeta for quote requests (owner can change them in the admin panel). */
+export const DEFAULT_QUOTE_WHATSAPP = "8801731779724";
+export const DEFAULT_QUOTE_EMAIL = "sajidchowdhury35@gmail.com";
 
 export function whatsappLink(message: string): string {
   return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;

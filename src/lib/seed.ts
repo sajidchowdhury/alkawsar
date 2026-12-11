@@ -5,7 +5,15 @@
 // products the owner deleted are not resurrected once the version is applied.
 
 import { db } from "@/lib/db";
-import { PRODUCTS_DEF, DEFAULT_PRICES, TIERS, SEED_VERSION, DEFAULT_CATEGORIES } from "@/lib/tiers";
+import {
+  PRODUCTS_DEF,
+  DEFAULT_PRICES,
+  TIERS,
+  SEED_VERSION,
+  DEFAULT_CATEGORIES,
+  DEFAULT_QUOTE_WHATSAPP,
+  DEFAULT_QUOTE_EMAIL,
+} from "@/lib/tiers";
 
 let seeded = false;
 
@@ -44,6 +52,9 @@ export async function ensureSeed(): Promise<void> {
             gradeBn: p.gradeBn,
             descBn: p.descBn,
             category: p.category,
+            typeBn: p.typeBn,
+            typeEn: p.typeEn,
+            kgPerBox: p.kgPerBox,
             packSizeBn: p.packSizeBn,
             sortOrder: p.sortOrder,
           },
@@ -54,6 +65,9 @@ export async function ensureSeed(): Promise<void> {
             gradeBn: p.gradeBn,
             descBn: p.descBn,
             category: p.category,
+            typeBn: p.typeBn,
+            typeEn: p.typeEn,
+            kgPerBox: p.kgPerBox,
             packSizeBn: p.packSizeBn,
             sortOrder: p.sortOrder,
             prices: {
@@ -65,10 +79,30 @@ export async function ensureSeed(): Promise<void> {
           },
         });
       }
+      // Contact defaults for the quote builder. These are NEW columns (empty
+      // everywhere), so filling them here never overwrites an owner edit; the
+      // seedVersion guard also means this runs exactly once per database.
+      const existingMeta = await db.siteMeta.findUnique({ where: { id: "main" } });
       await db.siteMeta.upsert({
         where: { id: "main" },
-        update: { seedVersion: SEED_VERSION },
-        create: { id: "main", noteBn: "", seedVersion: SEED_VERSION },
+        update: {
+          seedVersion: SEED_VERSION,
+          whatsapp:
+            existingMeta?.whatsapp && existingMeta.whatsapp.trim() !== ""
+              ? existingMeta.whatsapp
+              : DEFAULT_QUOTE_WHATSAPP,
+          email:
+            existingMeta?.email && existingMeta.email.trim() !== ""
+              ? existingMeta.email
+              : DEFAULT_QUOTE_EMAIL,
+        },
+        create: {
+          id: "main",
+          noteBn: "",
+          whatsapp: DEFAULT_QUOTE_WHATSAPP,
+          email: DEFAULT_QUOTE_EMAIL,
+          seedVersion: SEED_VERSION,
+        },
       });
     }
 

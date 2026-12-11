@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowDown, BadgeCheck, ChevronLeft, ChevronRight, HandCoins, MessageCircle, Truck } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, HandCoins, MessageCircle, ScrollText, Truck } from "lucide-react";
 import LogoMark from "./LogoMark";
 import { whatsappLink, DEFAULT_ORDER_MESSAGE } from "@/lib/tiers";
 import { withBasePath } from "@/lib/base-path";
@@ -251,13 +252,16 @@ export default function Hero() {
           transition={{ delay: 1.2, duration: 0.5 }}
           className="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3"
         >
-          <a
-            href="#prices"
+          <Link
+            href="/quotation"
             className="group inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-gold px-7 py-3 font-bold text-sm text-brand-deep shadow-lg shadow-gold/20 transition hover:bg-gold-light hover:shadow-gold/30 active:scale-[0.98]"
           >
-            আজকের দাম দেখুন
-            <ArrowDown size={16} className="transition-transform group-hover:translate-y-0.5" />
-          </a>
+            <ScrollText size={16} className="transition-transform group-hover:-rotate-6" />
+            Quotation
+            <span className="hidden font-bengali text-[11px] font-semibold text-brand-deep/70 sm:inline">
+              — কোটেশন নিন
+            </span>
+          </Link>
           <a
             href={whatsappLink(DEFAULT_ORDER_MESSAGE)}
             target="_blank"

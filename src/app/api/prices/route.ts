@@ -36,6 +36,9 @@ export async function GET() {
         gradeBn: p.gradeBn,
         descBn: p.descBn,
         category: p.category,
+        typeBn: p.typeBn,
+        typeEn: p.typeEn,
+        kgPerBox: p.kgPerBox > 0 ? p.kgPerBox : 3,
         stock: p.stock,
         packSizeBn: p.packSizeBn,
         hasImage: Boolean(p.imageData),
@@ -57,6 +60,8 @@ export async function GET() {
       })),
       meta: {
         noteBn: meta?.noteBn ?? "",
+        whatsapp: meta?.whatsapp ?? "",
+        email: meta?.email ?? "",
         updatedAt: (meta?.updatedAt ?? new Date()).toISOString(),
       },
     };

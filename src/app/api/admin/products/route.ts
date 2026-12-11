@@ -10,6 +10,9 @@ type CreateBody = {
   gradeBn?: unknown;
   descBn?: unknown;
   packSizeBn?: unknown;
+  typeBn?: unknown;
+  typeEn?: unknown;
+  kgPerBox?: unknown;
 };
 
 function cleanStr(v: unknown, max: number): string {
@@ -53,6 +56,10 @@ export async function POST(req: NextRequest) {
     const gradeBn = cleanStr(body.gradeBn, 40) || "প্রিমিয়াম";
     const descBn = cleanStr(body.descBn, 160);
     const packSizeBn = cleanStr(body.packSizeBn, 30) || "৩ কেজি";
+    const typeBn = cleanStr(body.typeBn, 40);
+    const typeEn = cleanStr(body.typeEn, 40);
+    const kgRaw = Number(body.kgPerBox);
+    const kgPerBox = Number.isFinite(kgRaw) && kgRaw > 0 && kgRaw <= 100 ? kgRaw : 3;
 
     // Build a unique slug from the English name.
     let slug = slugify(nameEn);
@@ -71,6 +78,9 @@ export async function POST(req: NextRequest) {
         gradeBn,
         descBn,
         category,
+        typeBn,
+        typeEn,
+        kgPerBox,
         packSizeBn,
         sortOrder: (maxOrder._max.sortOrder ?? 0) + 1,
       },

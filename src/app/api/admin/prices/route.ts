@@ -9,6 +9,7 @@ type UpdateBody = {
   prices?: Record<string, Record<string, unknown>>;
   stock?: Record<string, unknown>;
   packSizes?: Record<string, unknown>;
+  types?: Record<string, { typeBn?: unknown; typeEn?: unknown; kgPerBox?: unknown }>;
   noteBn?: unknown;
 };
 
@@ -77,6 +78,25 @@ export async function POST(req: NextRequest) {
         const cleaned = packSize.trim().slice(0, 30);
         if (cleaned && cleaned !== p.packSizeBn) {
           await db.product.update({ where: { id: p.id }, data: { packSizeBn: cleaned } });
+        }
+      }
+
+      // Quote-builder fields: product family (sidebar grouping) and kg per box.
+      const t = body.types?.[p.slug];
+      if (t && typeof t === "object") {
+        const typeBn = typeof t.typeBn === "string" ? t.typeBn.trim().slice(0, 40) : "";
+        const typeEn = typeof t.typeEn === "string" ? t.typeEn.trim().slice(0, 40) : "";
+        const kgRaw = Number(t.kgPerBox);
+        const kgPerBox = Number.isFinite(kgRaw) && kgRaw > 0 && kgRaw <= 100 ? kgRaw : null;
+        if (typeBn !== p.typeBn || typeEn !== p.typeEn || (kgPerBox !== null && kgPerBox !== p.kgPerBox)) {
+          await db.product.update({
+            where: { id: p.id },
+            data: {
+              ...(typeBn !== p.typeBn ? { typeBn } : {}),
+              ...(typeEn !== p.typeEn ? { typeEn } : {}),
+              ...(kgPerBox !== null && kgPerBox !== p.kgPerBox ? { kgPerBox } : {}),
+            },
+          });
         }
       }
     }

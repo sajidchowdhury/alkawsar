@@ -239,9 +239,17 @@ curl -s https://inventoryos.xyz/alkawsar/api/prices | head -c 200
 cd /var/www/alkawsar
 git pull origin main
 npm install                 # only if dependencies changed
+npm run db:push             # only if the database schema changed (see note below)
 NEXT_PUBLIC_BASE_PATH=/alkawsar npm run build
 pm2 restart alkawsar
 ```
+
+> **One-time note for the quotation-builder update:** run `npm run db:push`
+> once after pulling — it adds the new columns (product type / kg-per-box,
+> quote WhatsApp number and e-mail) to your existing database. Prices,
+> products and owner edits are all kept. After the restart you can change
+> where quotations are delivered from the owner panel (“কোটেশন সেটিংস”
+> card), and the homepage “Quotation” button opens the new quote builder.
 
 Prices/stock changes do **not** need a deploy — the owner panel updates them
 live in the database.

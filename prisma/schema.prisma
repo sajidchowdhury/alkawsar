@@ -25,6 +25,9 @@ model Product {
   gradeBn      String
   descBn       String
   category     String         @default("dates")
+  typeBn       String         @default("") // product family for the quote builder sidebar (e.g. সুক্কারি)
+  typeEn       String         @default("") // English family name (e.g. Sukkari)
+  kgPerBox     Float          @default(3) // kg in one box — used for the Kg/Box switch
   stock        String         @default("available")
   packSizeBn   String         @default("৩ কেজি")
   imageData    String?
@@ -61,6 +64,8 @@ model PriceHistory {
 model SiteMeta {
   id          String   @id @default("main")
   noteBn      String   @default("")
+  whatsapp    String   @default("") // digits with country code, e.g. 8801731779724 — quote requests go here
+  email       String   @default("") // quote requests are mailed here
   seedVersion Int      @default(0)
   updatedAt   DateTime @updatedAt
 }

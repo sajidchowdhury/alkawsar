@@ -17,6 +17,9 @@ export type PublicProduct = {
   gradeBn: string;
   descBn: string;
   category: string;
+  typeBn: string;
+  typeEn: string;
+  kgPerBox: number;
   stock: string;
   packSizeBn: string;
   hasImage: boolean;
@@ -28,5 +31,5 @@ export type PublicProduct = {
 export type PublicData = {
   products: PublicProduct[];
   categories: PublicCategory[];
-  meta: { noteBn: string; updatedAt: string };
+  meta: { noteBn: string; updatedAt: string; whatsapp: string; email: string };
 };

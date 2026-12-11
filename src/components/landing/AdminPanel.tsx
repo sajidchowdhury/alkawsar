@@ -8,6 +8,7 @@ import {
   Loader2,
   LogOut,
   Plus,
+  Settings2,
   Shapes,
   Trash2,
   Upload,
@@ -76,6 +77,16 @@ export default function AdminPanel({
   const [addGradeBn, setAddGradeBn] = useState("");
   const [addDescBn, setAddDescBn] = useState("");
   const [addPackSize, setAddPackSize] = useState("");
+  const [addTypeBn, setAddTypeBn] = useState("");
+  const [addTypeEn, setAddTypeEn] = useState("");
+  const [addKgPerBox, setAddKgPerBox] = useState("");
+
+  // Quote-builder fields (per product) + delivery settings
+  const [types, setTypes] = useState<Record<string, { typeBn: string; typeEn: string }>>({});
+  const [kgs, setKgs] = useState<Record<string, string>>({});
+  const [quoteWhatsapp, setQuoteWhatsapp] = useState("");
+  const [quoteEmail, setQuoteEmail] = useState("");
+  const [savingSettings, setSavingSettings] = useState(false);
 
   // Category management
   const [showAddCat, setShowAddCat] = useState(false);
@@ -96,12 +107,20 @@ export default function AdminPanel({
     setNote(d.meta.noteBn ?? "");
     const s: Record<string, boolean> = {};
     const pk: Record<string, string> = {};
+    const ty: Record<string, { typeBn: string; typeEn: string }> = {};
+    const kg: Record<string, string> = {};
     d.products.forEach((p) => {
       s[p.slug] = p.stock === "available";
       pk[p.slug] = p.packSizeBn ?? "৩ কেজি";
+      ty[p.slug] = { typeBn: p.typeBn ?? "", typeEn: p.typeEn ?? "" };
+      kg[p.slug] = String(p.kgPerBox && p.kgPerBox > 0 ? p.kgPerBox : 3);
     });
     setStocks(s);
     setPackSizes(pk);
+    setTypes(ty);
+    setKgs(kg);
+    setQuoteWhatsapp(d.meta.whatsapp ?? "");
+    setQuoteEmail(d.meta.email ?? "");
   }
 
   // Initialize the form each time the panel opens.
@@ -177,10 +196,20 @@ export default function AdminPanel({
       const packSizesOut: Record<string, string> = {};
       for (const [slug, v] of Object.entries(packSizes)) packSizesOut[slug] = v;
 
+      const typesOut: Record<string, { typeBn: string; typeEn: string; kgPerBox: number }> = {};
+      for (const [slug, t] of Object.entries(types)) {
+        const kg = Number(kgs[slug]);
+        typesOut[slug] = {
+          typeBn: t.typeBn ?? "",
+          typeEn: t.typeEn ?? "",
+          kgPerBox: Number.isFinite(kg) && kg > 0 && kg <= 100 ? kg : 3,
+        };
+      }
+
       const res = await fetch(withBasePath("/api/admin/prices"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prices, stock, packSizes: packSizesOut, noteBn: note }),
+        body: JSON.stringify({ prices, stock, packSizes: packSizesOut, types: typesOut, noteBn: note }),
       });
       const json = await res.json();
       if (res.ok && json.ok) {
@@ -246,6 +275,28 @@ export default function AdminPanel({
     }
   }
 
+  async function handleSaveSettings() {
+    setSavingSettings(true);
+    try {
+      const res = await fetch(withBasePath("/api/admin/settings"), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ whatsapp: quoteWhatsapp, email: quoteEmail }),
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        toast.success("কোটেশন সেটিংস সেভ হয়েছে");
+        onSaved();
+      } else {
+        toast.error(json.error || "সেভ করা যায়নি");
+      }
+    } catch {
+      toast.error("সংযোগ সমস্যা — আবার চেষ্টা করুন");
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
   function resetAddForm() {
     setAddNameBn("");
     setAddNameEn("");
@@ -253,6 +304,9 @@ export default function AdminPanel({
     setAddGradeBn("");
     setAddDescBn("");
     setAddPackSize("");
+    setAddTypeBn("");
+    setAddTypeEn("");
+    setAddKgPerBox("");
     setShowAdd(false);
   }
 
@@ -271,6 +325,9 @@ export default function AdminPanel({
           gradeBn: addGradeBn,
           descBn: addDescBn,
           packSizeBn: addPackSize,
+          typeBn: addTypeBn,
+          typeEn: addTypeEn,
+          kgPerBox: Number(addKgPerBox) > 0 ? Number(addKgPerBox) : 3,
         }),
       });
       const json = await res.json();
@@ -597,6 +654,64 @@ export default function AdminPanel({
                       </div>
                     </div>
 
+                    {/* quote-builder fields (sidebar grouping + kg/box switch) */}
+                    <div className="mt-2.5 rounded-xl border border-gold/20 bg-cream/60 p-2.5">
+                      <p className="pb-1.5 text-[10px] font-semibold text-stone-warm">
+                        Quotation সাইডবারে দেখাবে
+                      </p>
+                      <div className="grid grid-cols-[1fr_1fr_72px] gap-2">
+                        <div className="space-y-1">
+                          <Label htmlFor={`type-bn-${p.slug}`} className="text-[11px] text-stone-warm">
+                            ধরন (বাংলা)
+                          </Label>
+                          <Input
+                            id={`type-bn-${p.slug}`}
+                            value={types[p.slug]?.typeBn ?? ""}
+                            onChange={(e) =>
+                              setTypes((t) => ({
+                                ...t,
+                                [p.slug]: { typeBn: e.target.value.slice(0, 40), typeEn: t[p.slug]?.typeEn ?? "" },
+                              }))
+                            }
+                            placeholder="সুক্কারি"
+                            className="h-9 font-bengali text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor={`type-en-${p.slug}`} className="text-[11px] text-stone-warm">
+                            Type (English)
+                          </Label>
+                          <Input
+                            id={`type-en-${p.slug}`}
+                            value={types[p.slug]?.typeEn ?? ""}
+                            onChange={(e) =>
+                              setTypes((t) => ({
+                                ...t,
+                                [p.slug]: { typeBn: t[p.slug]?.typeBn ?? "", typeEn: e.target.value.slice(0, 40) },
+                              }))
+                            }
+                            placeholder="Sukkari"
+                            className="h-9 text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor={`kg-${p.slug}`} className="text-[11px] text-stone-warm">
+                            কেজি/বক্স
+                          </Label>
+                          <Input
+                            id={`kg-${p.slug}`}
+                            inputMode="decimal"
+                            value={kgs[p.slug] ?? ""}
+                            onChange={(e) =>
+                              setKgs((s) => ({ ...s, [p.slug]: e.target.value.replace(/[^0-9.]/g, "").slice(0, 5) }))
+                            }
+                            placeholder="3"
+                            className="h-9 text-sm"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="mt-3 grid grid-cols-2 gap-2.5">
                       {TIERS.map((t) => (
                         <div key={t.id} className="space-y-1">
@@ -700,6 +815,48 @@ export default function AdminPanel({
                             </button>
                           ))}
                         </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="add-type-bn" className="text-xs">
+                            ধরন — বাংলা (ঐচ্ছিক)
+                          </Label>
+                          <Input
+                            id="add-type-bn"
+                            value={addTypeBn}
+                            onChange={(e) => setAddTypeBn(e.target.value.slice(0, 40))}
+                            placeholder="যেমন: সুক্কারি"
+                            className="h-11 font-bengali"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="add-type-en" className="text-xs">
+                            Type — English (ঐচ্ছিক)
+                          </Label>
+                          <Input
+                            id="add-type-en"
+                            value={addTypeEn}
+                            onChange={(e) => setAddTypeEn(e.target.value.slice(0, 40))}
+                            placeholder="Sukkari"
+                            className="h-11"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[10px] leading-relaxed text-stone-warm">
+                        ধরন দিলে Quotation পেজের বাম পাশে ওই নামে আলাদা গ্রুপ হবে — ফাঁকা রাখলে ক্যাটাগরি অনুযায়ী দেখাবে।
+                      </p>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-kg" className="text-xs">
+                          প্রতি বক্সে কেজি (ঐচ্ছিক — ডিফল্ট ৩)
+                        </Label>
+                        <Input
+                          id="add-kg"
+                          inputMode="decimal"
+                          value={addKgPerBox}
+                          onChange={(e) => setAddKgPerBox(e.target.value.replace(/[^0-9.]/g, "").slice(0, 5))}
+                          placeholder="3"
+                          className="h-11"
+                        />
                       </div>
                       <div className="space-y-1.5">
                         <Label htmlFor="add-desc" className="text-xs">
@@ -913,6 +1070,53 @@ export default function AdminPanel({
                       </form>
                     )}
                   </div>
+                </div>
+
+                {/* ── quotation settings ────────────────────────── */}
+                <div className="rounded-2xl border border-brand/25 bg-white/60 p-4">
+                  <div className="flex items-center gap-1.5 pb-1">
+                    <Settings2 size={15} className="text-brand" />
+                    <h3 className="font-bengali text-sm font-bold text-brand">কোটেশন সেটিংস</h3>
+                  </div>
+                  <p className="pb-3 text-[10px] leading-relaxed text-stone-warm">
+                    হোমপেজের Quotation বাটন থেকে পাঠানো তালিকা এই WhatsApp নম্বরে এবং ইমেইলে যাবে।
+                  </p>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="q-wa" className="text-[11px] text-stone-warm">
+                        WhatsApp নম্বর (কান্ট্রি কোডসহ)
+                      </Label>
+                      <Input
+                        id="q-wa"
+                        inputMode="numeric"
+                        value={quoteWhatsapp}
+                        onChange={(e) => setQuoteWhatsapp(e.target.value.replace(/[^0-9]/g, "").slice(0, 20))}
+                        placeholder="8801731779724"
+                        className="h-10 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="q-mail" className="text-[11px] text-stone-warm">
+                        ইমেইল
+                      </Label>
+                      <Input
+                        id="q-mail"
+                        type="email"
+                        value={quoteEmail}
+                        onChange={(e) => setQuoteEmail(e.target.value.slice(0, 120))}
+                        placeholder="sajidchowdhury35@gmail.com"
+                        className="h-10 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={handleSaveSettings}
+                    disabled={savingSettings}
+                    className="mt-3 h-10 w-full bg-brand text-cream hover:bg-brand-soft font-bold"
+                  >
+                    {savingSettings ? <Loader2 className="animate-spin" size={16} /> : "কোটেশন সেটিংস সেভ করুন"}
+                  </Button>
                 </div>
 
                 <div className="space-y-1.5">
