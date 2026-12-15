@@ -51,6 +51,7 @@ function normalizePhone(p: string): string | null {
 export default function BoxBuilderClient() {
   const [data, setData] = useState<BoxBuilderPublicData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // wizard state
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -114,17 +115,32 @@ export default function BoxBuilderClient() {
   const colorOf = useCallback((id: string) => dates.find((d) => d.id === id)?.color ?? "#6b4423", [dates]);
 
   // ── data + cart restore ────────────────────────────────────────────────────
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
     let alive = true;
     fetch(withBasePath("/api/box-builder"), { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((json: BoxBuilderPublicData | null) => {
-        if (alive && json) setData(json);
+        // A failed fetch must NOT look like "feature disabled" — it gets its
+        // own error state with a retry button.
+        if (alive) {
+          setData(json);
+          setLoadFailed(!json);
+        }
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (alive) setLoadFailed(true);
+      })
       .finally(() => {
         if (alive) setLoading(false);
       });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const cancel = load();
     // restore the saved cart on the next tick (avoids sync setState in the effect)
     const t = setTimeout(() => {
       try {
@@ -135,10 +151,10 @@ export default function BoxBuilderClient() {
       }
     }, 0);
     return () => {
-      alive = false;
+      cancel();
       clearTimeout(t);
     };
-  }, []);
+  }, [load]);
 
   const saveCart = (next: BoxCartLine[]) => {
     setCart(next);
@@ -431,7 +447,7 @@ export default function BoxBuilderClient() {
     }
   }
 
-  // ── loading / disabled / empty states ──────────────────────────────────────
+  // ── loading / failed / disabled states ─────────────────────────────────────
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-cream text-stone-warm">
@@ -440,7 +456,33 @@ export default function BoxBuilderClient() {
     );
   }
 
-  if (!data || !config || !config.enabled) {
+  // API failed (server error / bad deploy) — distinct from "feature is off".
+  if (!data || !config) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-cream px-6 text-center">
+        <LogoMark size={72} />
+        <h1 className="mt-5 font-bengali text-xl font-bold text-brand">বক্স বিল্ডার লোড করা যায়নি</h1>
+        <p className="mt-2 max-w-sm font-bengali text-sm text-stone-warm">
+          সার্ভারে সাময়িক সমস্যা হচ্ছে। ইন্টারনেট সংযোগ ঠিক আছে কি না দেখে আবার চেষ্টা করুন — সমস্যা থাকলে আমাদের জানাবেন।
+        </p>
+        <button
+          type="button"
+          onClick={load}
+          className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-full bg-brand px-6 py-3 font-bengali text-sm font-bold text-cream shadow-lg shadow-brand/25 transition hover:bg-brand-deep active:scale-[0.98]"
+        >
+          আবার চেষ্টা করুন
+        </button>
+        <Link
+          href="/"
+          className="mt-3 font-bengali text-sm font-semibold text-brand underline decoration-gold decoration-2 underline-offset-4 hover:text-brand-deep"
+        >
+          ক্যাটালগ দেখুন
+        </Link>
+      </div>
+    );
+  }
+
+  if (!config.enabled) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-cream px-6 text-center">
         <LogoMark size={72} />
@@ -553,7 +595,7 @@ export default function BoxBuilderClient() {
         <div className="mx-auto max-w-6xl px-4 py-16 text-center">
           <Package size={40} className="mx-auto text-gold-deep" />
           <p className="mt-3 font-bengali text-sm text-stone-warm">
-            এখনো কোনো প্যাকেজিং বা খেজুর যোগ করা হয়নি — মালিক প্যানেল থেকে যোগ করুন।
+            বক্সে ভরানোর পণ্য এখনো নেই — মালিক প্যানেলে পণ্য যোগ করে স্টক &quot;available&quot; ও বক্স বিল্ডার চালু রাখুন।
           </p>
         </div>
       ) : (

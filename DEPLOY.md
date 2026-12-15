@@ -259,6 +259,17 @@ pm2 restart alkawsar
 > “নিজের বক্স সাজান” → `/box-builder`. Manage everything (and read the new
 > box orders) from the owner panel → “বক্স বিল্ডার ম্যানেজ করুন”.
 
+> **One-time note for the “products are the single source” update (f989775):**
+> `npm run db:push` is REQUIRED — it adds `origin / price-per-kg / color /
+> box-builder switch` columns to Product and DROPS the old BoxDate table.
+> Any date varieties you had configured in the box builder are carried over
+> into products automatically on the first request after restart. The box
+> builder now lists your products (in stock + box-builder switch on), and
+> the per-kg price shows ONLY there — never in the quotation. If you ran
+> `db:push` without rebuilding/restarting, the old build hits the new schema
+> and the box-builder page shows an error — always finish with
+> `npm run build` + `pm2 restart alkawsar`, then hard-refresh the browser.
+
 Catalog/stock changes do **not** need a deploy — the owner panel updates them
 live in the database.
 
