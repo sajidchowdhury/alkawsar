@@ -251,6 +251,14 @@ pm2 restart alkawsar
 > where quotations are delivered from the owner panel (“কোটেশন সেটিংস”
 > card), and the homepage “Quotation” button opens the new quote builder.
 
+> **One-time note for the box-builder update:** run `npm run db:push` once
+> after pulling — it creates the Box Builder tables (config, packaging,
+> date varieties, ribbons, orders). Nothing existing is touched; the starter
+> catalog (সাধারণ ব্যাগ / কার্টন / প্লাস্টিক বক্স, ৮টি খেজুর, রিবন) seeds
+> itself automatically. The hero's WhatsApp button is replaced by
+> “নিজের বক্স সাজান” → `/box-builder`. Manage everything (and read the new
+> box orders) from the owner panel → “বক্স বিল্ডার ম্যানেজ করুন”.
+
 Catalog/stock changes do **not** need a deploy — the owner panel updates them
 live in the database.
 

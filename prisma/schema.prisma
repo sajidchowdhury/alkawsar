@@ -69,3 +69,70 @@ model SiteMeta {
   seedVersion Int      @default(0)
   updatedAt   DateTime @updatedAt
 }
+
+// ─── Box Builder ("নিজের বক্স সাজান") ─────────────────────────────────────────
+// Dynamic gift-box wizard: owner manages packages, date varieties, ribbons and
+// pricing from the admin panel; customers assemble a box and place the order.
+
+model BoxConfig {
+  id            String   @id @default("main")
+  enabled       Boolean  @default(true) // hides the feature everywhere when off
+  titleBn       String   @default("নিজের বক্স নিজেই সাজান")
+  subtitleBn    String   @default("প্যাকেজিং বাছুন · পছন্দের খেজুরে ভরান · রিবন ও কার্ডে সাজান")
+  stepKg        Float    @default(0.25) // grams added per tap (kg)
+  ribbonCardFee Int      @default(50)   // flat fee when ribbon OR card text is chosen
+  deliveryTiers String   @default("[[0.5,110],[1.5,130],[2,170],[3,195],[4,220],[5,245],[6,270],[8,320],[10,370],[12,420],[999999,460]]") // JSON [[maxKg, charge], ...] — last row is the fallback
+  paymentNoteBn String   @default("অর্ডার দেওয়ার পর আমরা কল করে সব নিশ্চিত করব — পেমেন্ট হবে বিকাশ অথবা ক্যাশ অন ডেলিভারিতে।")
+  whatsapp      String   @default("")   // digits with country code — box orders go here; empty falls back to SiteMeta.whatsapp
+  updatedAt     DateTime @updatedAt
+}
+
+model BoxPackage {
+  id        String   @id @default(cuid())
+  nameBn    String
+  descBn    String   @default("")
+  icon      String   @default("paper") // paper | carton | plastic
+  chambers  Int      @default(0) // >0 → chamber mode (each chamber = stepKg)
+  sizes     String   @default("[]") // JSON [{kg: number, price: number}]
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model BoxDate {
+  id           String   @id @default(cuid())
+  nameBn       String
+  originBn     String   @default("")
+  pricePerKg   Int      @default(0)
+  color        String   @default("#6b4423") // swatch used by the SVG box preview
+  descBn       String   @default("")
+  imageData    String? // owner-uploaded photo (data URL)
+  imageVersion Int      @default(0)
+  sortOrder    Int      @default(0)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}
+
+model BoxRibbon {
+  id        String   @id @default(cuid())
+  nameBn    String
+  color     String   @default("") // empty = striped "no ribbon" style chip
+  price     Int      @default(0)
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model BoxOrder {
+  id         String   @id // public order id, e.g. "DB-1234"
+  name       String   @default("")
+  phone      String
+  address    String   @default("")
+  boxes      String   @default("[]") // JSON snapshot of the configured boxes
+  boxTotal   Int      @default(0)
+  deliveryKg Float    @default(0)
+  delivery   Int      @default(0)
+  grandTotal Int      @default(0)
+  status     String   @default("new") // new | done
+  createdAt  DateTime @default(now())
+}

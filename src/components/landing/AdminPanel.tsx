@@ -7,6 +7,7 @@ import {
   ImagePlus,
   Loader2,
   LogOut,
+  Package,
   Plus,
   Settings2,
   Shapes,
@@ -25,6 +26,7 @@ import { categoryImageSrc, fileToCompressedDataUrl, handleImgError, productImage
 import { toBn } from "@/lib/bn";
 import { cn } from "@/lib/utils";
 import type { PublicData } from "@/lib/api-types";
+import BoxBuilderAdmin from "@/components/boxbuilder/BoxBuilderAdmin";
 
 export default function AdminPanel({
   open,
@@ -77,6 +79,7 @@ export default function AdminPanel({
   const [uploadingCatId, setUploadingCatId] = useState<string | null>(null);
   const [addCatLabelBn, setAddCatLabelBn] = useState("");
   const [addCatNameEn, setAddCatNameEn] = useState("");
+  const [bbOpen, setBbOpen] = useState(false);
 
   // Latest data via ref — lets us sync the form on open without clobbering edits.
   const dataRef = useRef<PublicData | null>(null);
@@ -1063,6 +1066,25 @@ export default function AdminPanel({
                   </Button>
                 </div>
 
+                {/* ── box builder ────────────────────────── */}
+                <div className="rounded-2xl border border-gold/40 bg-white/60 p-4">
+                  <div className="flex items-center gap-1.5 pb-1">
+                    <Package size={15} className="text-gold-deep" />
+                    <h3 className="font-bengali text-sm font-bold text-brand">বক্স বিল্ডার — নিজের বক্স সাজান</h3>
+                  </div>
+                  <p className="pb-3 text-[10px] leading-relaxed text-stone-warm">
+                    হিরোর &quot;নিজের বক্স সাজান&quot; বাটনের পুরো অভিজ্ঞতা — প্যাকেজিং, খেজুর, রিবন, ফি ও ডেলিভারি চার্জ বদলান, আর নতুন বক্স অর্ডার দেখুন।
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={() => setBbOpen(true)}
+                    className="h-11 w-full bg-gold text-brand-deep hover:bg-gold-light font-bold"
+                  >
+                    <Package size={16} />
+                    বক্স বিল্ডার ম্যানেজ করুন
+                  </Button>
+                </div>
+
                 <Button
                   type="button"
                   onClick={handleSave}
@@ -1094,6 +1116,8 @@ export default function AdminPanel({
           </motion.div>
         </motion.div>
       )}
+      {/* Box Builder management overlay — lives above the owner panel */}
+      <BoxBuilderAdmin open={bbOpen} onClose={() => setBbOpen(false)} />
     </AnimatePresence>
   );
 }

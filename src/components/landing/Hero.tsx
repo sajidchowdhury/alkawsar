@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { BadgeCheck, ChevronLeft, ChevronRight, MessageCircle, ScrollText, Truck } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, PackageOpen, ScrollText, Truck } from "lucide-react";
 import LogoMark from "./LogoMark";
-import { whatsappLink, DEFAULT_ORDER_MESSAGE } from "@/lib/tiers";
 import { withBasePath } from "@/lib/base-path";
 
 const HERO_SLIDES = [
@@ -262,15 +261,16 @@ export default function Hero() {
               — কোটেশন নিন
             </span>
           </Link>
-          <a
-            href={whatsappLink(DEFAULT_ORDER_MESSAGE)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-cream/30 px-7 py-3 font-semibold text-sm text-cream transition hover:border-gold hover:text-gold-light active:scale-[0.98]"
+          <Link
+            href="/box-builder"
+            className="group inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-gold/60 bg-gold/10 px-7 py-3 font-bold text-sm text-gold-light shadow-lg shadow-gold/10 transition hover:bg-gold hover:text-brand-deep hover:shadow-gold/30 active:scale-[0.98]"
           >
-            <MessageCircle size={16} />
-            WhatsApp: 01731 779724
-          </a>
+            <PackageOpen size={16} className="transition-transform group-hover:-rotate-6" />
+            নিজের বক্স সাজান
+            <span className="hidden font-bengali text-[11px] font-semibold text-gold-light/70 group-hover:text-brand-deep/70 sm:inline">
+              — বক্স বিল্ডার
+            </span>
+          </Link>
         </motion.div>
 
         {/* trust chips */}
@@ -284,7 +284,7 @@ export default function Hero() {
             <BadgeCheck size={14} className="text-gold" /> যাচাইযোগ্য গ্রেড
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <ScrollText size={14} className="text-gold" /> দ্রুত কোটেশন
+            <PackageOpen size={14} className="text-gold" /> নিজের বক্স সাজান
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Truck size={14} className="text-gold" /> নির্ভরযোগ্য ডেলিভারি
