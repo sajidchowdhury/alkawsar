@@ -1,25 +1,32 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { ensureBoxSeed } from "@/lib/box-seed";
+import { ensureSeed } from "@/lib/seed";
 import { parseDeliveryTiers, parseSizes } from "@/lib/box-pricing";
 import type { BoxBuilderPublicData } from "@/lib/box-types";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Public Box Builder feed — everything the "নিজের বক্স সাজান" wizard renders,
- * all of it managed by the owner from the admin panel. When the feature is
- * disabled the config says so and the UI shows a friendly notice.
+ * Public Box Builder feed — everything the "নিজের বক্স সাজান" wizard renders.
+ * Date varieties come straight from the product catalog (the owner manages
+ * products — name, origin, per-kg price, photo — from the admin panel), so only
+ * products that exist and are in stock can be scooped into boxes. When the
+ * feature is disabled the config says so and the UI shows a friendly notice.
  */
 export async function GET() {
   try {
     await ensureBoxSeed();
+    await ensureSeed();
 
-    const [cfg, meta, packages, dates, ribbons] = await Promise.all([
+    const [cfg, meta, packages, products, ribbons] = await Promise.all([
       db.boxConfig.findUnique({ where: { id: "main" } }),
       db.siteMeta.findUnique({ where: { id: "main" }, select: { whatsapp: true } }),
       db.boxPackage.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
-      db.boxDate.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
+      db.product.findMany({
+        where: { inBoxBuilder: true, stock: "available" },
+        orderBy: { sortOrder: "asc" },
+      }),
       db.boxRibbon.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
     ]);
 
@@ -43,15 +50,15 @@ export async function GET() {
         chambers: p.chambers,
         sizes: parseSizes(p.sizes),
       })),
-      dates: dates.map((d) => ({
-        id: d.id,
-        nameBn: d.nameBn,
-        originBn: d.originBn,
-        pricePerKg: d.pricePerKg,
-        color: d.color,
-        descBn: d.descBn,
-        hasImage: Boolean(d.imageData),
-        imageVersion: d.imageVersion,
+      dates: products.map((p) => ({
+        id: p.slug,
+        nameBn: p.nameBn,
+        originBn: p.originBn,
+        pricePerKg: p.pricePerKg,
+        color: p.color,
+        descBn: p.descBn,
+        hasImage: Boolean(p.imageData),
+        imageVersion: p.imageVersion,
       })),
       ribbons: ribbons.map((r) => ({
         id: r.id,

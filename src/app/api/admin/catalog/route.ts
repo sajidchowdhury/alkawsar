@@ -6,12 +6,49 @@ type UpdateBody = {
   stock?: Record<string, unknown>;
   packSizes?: Record<string, unknown>;
   types?: Record<string, { typeBn?: unknown; typeEn?: unknown; kgPerBox?: unknown }>;
+  box?: Record<string, { originBn?: unknown; pricePerKg?: unknown; color?: unknown; inBoxBuilder?: unknown }>;
 };
 
-/** Owner-only: update stock status, pack sizes and quote-builder fields. */
+function unauthorized() {
+  return NextResponse.json({ ok: false, error: "অনুমতি নেই" }, { status: 401 });
+}
+
+/** Owner-only: the per-product box-builder fields. The public catalog feed
+ * never carries prices, so the admin panel pulls them from here instead. */
+export async function GET(req: NextRequest) {
+  if (!isValidAdminCookie(req.cookies.get(ADMIN_COOKIE_NAME)?.value)) return unauthorized();
+
+  try {
+    const products = await db.product.findMany({
+      orderBy: { sortOrder: "asc" },
+      select: {
+        slug: true,
+        originBn: true,
+        pricePerKg: true,
+        color: true,
+        inBoxBuilder: true,
+      },
+    });
+    const box: Record<string, { originBn: string; pricePerKg: number; color: string; inBoxBuilder: boolean }> = {};
+    for (const p of products) {
+      box[p.slug] = {
+        originBn: p.originBn,
+        pricePerKg: p.pricePerKg,
+        color: p.color,
+        inBoxBuilder: p.inBoxBuilder,
+      };
+    }
+    return NextResponse.json({ ok: true, box }, { headers: { "Cache-Control": "no-store" } });
+  } catch (err) {
+    console.error("GET /api/admin/catalog failed", err);
+    return NextResponse.json({ ok: false, error: "সার্ভার সমস্যা" }, { status: 500 });
+  }
+}
+
+/** Owner-only: update stock status, pack sizes, quote-builder and box-builder fields. */
 export async function POST(req: NextRequest) {
   if (!isValidAdminCookie(req.cookies.get(ADMIN_COOKIE_NAME)?.value)) {
-    return NextResponse.json({ ok: false, error: "অনুমতি নেই" }, { status: 401 });
+    return unauthorized();
   }
 
   const body = (await req.json().catch(() => null)) as UpdateBody | null;
@@ -59,6 +96,33 @@ export async function POST(req: NextRequest) {
               ...(kgPerBox !== null && kgPerBox !== p.kgPerBox ? { kgPerBox } : {}),
             },
           });
+          changed += 1;
+        }
+      }
+
+      // Box-builder fields: origin, per-kg price (box builder only — never the
+      // quotation), preview swatch color and the box-builder on/off switch.
+      const b = body.box?.[p.slug];
+      if (b && typeof b === "object") {
+        const update: Record<string, unknown> = {};
+        if (typeof b.originBn === "string") {
+          const origin = b.originBn.trim().slice(0, 40);
+          if (origin !== p.originBn) update.originBn = origin;
+        }
+        if (b.pricePerKg !== undefined) {
+          const n = Number(b.pricePerKg);
+          if (Number.isFinite(n) && n >= 0 && Math.round(n) !== p.pricePerKg) {
+            update.pricePerKg = Math.round(n);
+          }
+        }
+        if (typeof b.color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(b.color.trim()) && b.color.trim() !== p.color) {
+          update.color = b.color.trim();
+        }
+        if (typeof b.inBoxBuilder === "boolean" && b.inBoxBuilder !== p.inBoxBuilder) {
+          update.inBoxBuilder = b.inBoxBuilder;
+        }
+        if (Object.keys(update).length > 0) {
+          await db.product.update({ where: { id: p.id }, data: update });
           changed += 1;
         }
       }

@@ -27,6 +27,10 @@ model Product {
   category     String         @default("dates")
   typeBn       String         @default("") // product family for the quote builder sidebar (e.g. সুক্কারি)
   typeEn       String         @default("") // English family name (e.g. Sukkari)
+  originBn     String         @default("") // origin shown in the box builder (e.g. মদিনা)
+  pricePerKg   Int            @default(0) // per-kg price shown ONLY in the box builder — never published to the quotation/catalog feed
+  color        String         @default("#6b4423") // swatch used by the SVG box preview when no photo is set
+  inBoxBuilder Boolean        @default(true) // this product can be scooped into boxes on /box-builder
   kgPerBox     Float          @default(3) // kg in one box — used for the Kg/Box switch
   stock        String         @default("available")
   packSizeBn   String         @default("৩ কেজি")
@@ -71,8 +75,9 @@ model SiteMeta {
 }
 
 // ─── Box Builder ("নিজের বক্স সাজান") ─────────────────────────────────────────
-// Dynamic gift-box wizard: owner manages packages, date varieties, ribbons and
-// pricing from the admin panel; customers assemble a box and place the order.
+// Dynamic gift-box wizard: the owner manages products (with origin, per-kg
+// price, photo) from the admin panel — those same products fill the boxes.
+// Packages, ribbons, fees and delivery tiers are managed here too.
 
 model BoxConfig {
   id            String   @id @default("main")
@@ -97,20 +102,6 @@ model BoxPackage {
   sortOrder Int      @default(0)
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
-}
-
-model BoxDate {
-  id           String   @id @default(cuid())
-  nameBn       String
-  originBn     String   @default("")
-  pricePerKg   Int      @default(0)
-  color        String   @default("#6b4423") // swatch used by the SVG box preview
-  descBn       String   @default("")
-  imageData    String? // owner-uploaded photo (data URL)
-  imageVersion Int      @default(0)
-  sortOrder    Int      @default(0)
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
 }
 
 model BoxRibbon {

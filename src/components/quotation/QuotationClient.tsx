@@ -284,7 +284,9 @@ export default function QuotationClient() {
     }
   }, [quote]);
 
-  const products = useMemo(() => data?.products ?? [], [data]);
+  // Only products actually in stock are quotable — the quotation is built
+  // from the same catalog the owner manages, nothing else.
+  const products = useMemo(() => (data?.products ?? []).filter((p) => p.stock === "available"), [data]);
   const groups = useMemo(() => typeGroups(products, data?.categories), [products, data]);
 
   const activeKey = groups.some((g) => g.key === activeType)

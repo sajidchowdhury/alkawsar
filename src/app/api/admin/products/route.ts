@@ -12,6 +12,8 @@ type CreateBody = {
   packSizeBn?: unknown;
   typeBn?: unknown;
   typeEn?: unknown;
+  originBn?: unknown;
+  pricePerKg?: unknown;
   kgPerBox?: unknown;
 };
 
@@ -58,6 +60,9 @@ export async function POST(req: NextRequest) {
     const packSizeBn = cleanStr(body.packSizeBn, 30) || "৩ কেজি";
     const typeBn = cleanStr(body.typeBn, 40);
     const typeEn = cleanStr(body.typeEn, 40);
+    const originBn = cleanStr(body.originBn, 40);
+    const priceRaw = Number(body.pricePerKg);
+    const pricePerKg = Number.isFinite(priceRaw) && priceRaw >= 0 ? Math.round(priceRaw) : 0;
     const kgRaw = Number(body.kgPerBox);
     const kgPerBox = Number.isFinite(kgRaw) && kgRaw > 0 && kgRaw <= 100 ? kgRaw : 3;
 
@@ -80,6 +85,8 @@ export async function POST(req: NextRequest) {
         category,
         typeBn,
         typeEn,
+        originBn,
+        pricePerKg,
         kgPerBox,
         packSizeBn,
         sortOrder: (maxOrder._max.sortOrder ?? 0) + 1,

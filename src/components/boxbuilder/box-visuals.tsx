@@ -202,10 +202,12 @@ export function BoxPreview({ icon, sizeKg, mix, chambers, ribbonColor, stepKg, n
   );
 }
 
-/** Color swatch img src for a variety: uploaded photo → SVG fallback. */
+/** Color swatch img src for a variety: uploaded product photo → SVG fallback.
+ * Varieties are catalog products now, so photos come from the product image
+ * route (id = product slug). */
 export function dateImageSrc(id: string, color: string, hasImage: boolean, imageVersion: number, basePathPrefix: (p: string) => string): string {
   if (hasImage) {
-    return basePathPrefix(`/api/box-builder/date-image/${encodeURIComponent(id)}?v=${imageVersion}`);
+    return basePathPrefix(`/api/product-image/${encodeURIComponent(id)}?v=${imageVersion}`);
   }
   return fruitSwatch(color);
 }

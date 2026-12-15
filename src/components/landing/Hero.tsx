@@ -1,26 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion } from "framer-motion";
-import { BadgeCheck, ChevronLeft, ChevronRight, PackageOpen, ScrollText, Truck } from "lucide-react";
+import { motion } from "framer-motion";
+import { BadgeCheck, PackageOpen, ScrollText, Truck } from "lucide-react";
 import LogoMark from "./LogoMark";
-import { withBasePath } from "@/lib/base-path";
-
-const HERO_SLIDES = [
-  {
-    src: "/images/sukkari-bowl.png",
-    alt: "সোনালি আম্বার রঙের প্রিমিয়াম সুক্কারি খেজুর বাটিতে সাজানো",
-    caption: "১০০% খাঁটি সুক্কারি · সরাসরি আমদানি",
-    badge: "A ও B গ্রেড",
-  },
-  {
-    src: "/images/sukkari-crate.png",
-    alt: "কাঠের পেটিতে তাজা চালানের সুক্কারি খেজুর",
-    caption: "তাজা চালান · প্রতি বাক্সে সেরা দানা",
-    badge: "সুক্কারি · সৌদি",
-  },
-];
 
 const WORD = "AL-KAWSAR".split("");
 
@@ -47,125 +30,6 @@ function FloatingDate({ left, top, size, duration, delay }: (typeof FLOATING_DAT
       </svg>
     </motion.div>
   );
-}
-
-function HeroSlider() {
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const touchX = useRef<number | null>(null);
-
-  const go = useCallback((next: number) => {
-    setIndex(((next % HERO_SLIDES.length) + HERO_SLIDES.length) % HERO_SLIDES.length);
-  }, []);
-
-  useEffect(() => {
-    if (paused) return;
-    const t = window.setInterval(() => setIndex((i) => (i + 1) % HERO_SLIDES.length), 4500);
-    return () => window.clearInterval(t);
-  }, [paused]);
-
-  const slide = HERO_SLIDES[index];
-
-  return (
-    <div
-      className="relative mt-10 rounded-3xl overflow-hidden border border-gold/30 shadow-2xl shadow-black/30"
-      onTouchStart={(e) => {
-        touchX.current = e.touches[0].clientX;
-        setPaused(true);
-      }}
-      onTouchEnd={(e) => {
-        if (touchX.current !== null) {
-          const dx = e.changedTouches[0].clientX - touchX.current;
-          if (Math.abs(dx) > 40) go(index + (dx < 0 ? 1 : -1));
-        }
-        touchX.current = null;
-        setPaused(false);
-      }}
-    >
-      <div className="relative aspect-[16/10]">
-        {/* both slides stay mounted so images preload and crossfade instantly */}
-        {HERO_SLIDES.map((s, i) => (
-          <motion.div
-            key={s.src}
-            initial={false}
-            animate={{ opacity: i === index ? 1 : 0, scale: i === index ? 1 : 1.04 }}
-            transition={{ duration: 0.7, ease: "easeInOut" }}
-            className="absolute inset-0"
-            aria-hidden={i !== index}
-          >
-            {/* direct, basePath-aware asset URL (NEXT_PUBLIC_BASE_PATH): serves from
-                "<base>/images/..." under sub-path deployments and "/images/..." at root */}
-            <img
-              src={withBasePath(s.src)}
-              alt={s.alt}
-              loading="eager"
-              fetchPriority={i === 0 ? "high" : "auto"}
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-          </motion.div>
-        ))}
-        <div
-          className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-brand-deep/80 to-transparent"
-          aria-hidden
-        />
-
-        {/* arrows */}
-        <button
-          type="button"
-          onClick={() => go(index - 1)}
-          aria-label="আগের ছবি"
-          className="absolute left-2.5 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-brand-deep/45 text-cream backdrop-blur-sm transition hover:bg-brand-deep/70 active:scale-95"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <button
-          type="button"
-          onClick={() => go(index + 1)}
-          aria-label="পরের ছবি"
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-brand-deep/45 text-cream backdrop-blur-sm transition hover:bg-brand-deep/70 active:scale-95"
-        >
-          <ChevronRight size={20} />
-        </button>
-
-        {/* dots */}
-        <div className="absolute bottom-[3.4rem] left-1/2 -translate-x-1/2 flex items-center gap-1.5">
-          {HERO_SLIDES.map((_, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => go(i)}
-              aria-label={`স্লাইড ${i + 1}`}
-              aria-current={i === index}
-              className={cnDot(i === index)}
-            />
-          ))}
-        </div>
-      </div>
-
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={`cap-${index}`}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.35 }}
-          className="absolute bottom-3 left-3 right-3 flex items-end justify-between"
-        >
-          <p className="font-bengali text-sm font-semibold text-cream drop-shadow">{slide.caption}</p>
-          <span className="rounded-full bg-gold px-3 py-1 text-[11px] font-bold text-brand-deep">
-            {slide.badge}
-          </span>
-        </motion.div>
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function cnDot(active: boolean) {
-  return [
-    "h-2 rounded-full transition-all duration-300",
-    active ? "w-6 bg-gold" : "w-2 bg-cream/60 hover:bg-cream",
-  ].join(" ");
 }
 
 export default function Hero() {
@@ -291,14 +155,6 @@ export default function Hero() {
           </span>
         </motion.div>
 
-        {/* hero image slider */}
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 1.5, duration: 0.7 }}
-        >
-          <HeroSlider />
-        </motion.div>
       </div>
 
       {/* wave divider into cream */}

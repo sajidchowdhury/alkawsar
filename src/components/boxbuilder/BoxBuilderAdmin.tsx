@@ -2,15 +2,16 @@
 
 // ─── Box Builder owner management ────────────────────────────────────────────
 // Full-screen overlay opened from the admin panel. Everything the customer
-// wizard shows is editable here: packaging, date varieties, ribbons, fees,
-// delivery tiers, order WhatsApp number — plus incoming box orders.
+// wizard shows is editable here: packaging, ribbons, fees, delivery tiers,
+// order WhatsApp number — plus incoming box orders. The date varieties that
+// fill the boxes come from the product catalog (admin panel → products), so
+// they are managed there, not here.
 
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
   Download,
-  ImagePlus,
   Loader2,
   Package,
   Phone,
@@ -22,7 +23,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { withBasePath } from "@/lib/base-path";
-import { fileToCompressedDataUrl } from "@/lib/images";
 import { toBn, formatBnDateTime } from "@/lib/bn";
 import { cn } from "@/lib/utils";
 import { weightLabelBn } from "@/lib/box-types";
@@ -35,19 +35,6 @@ type AdminPackage = {
   icon: string;
   chambers: number;
   sizes: { kg: number; price: number }[];
-  sortOrder: number;
-  active: boolean;
-};
-
-type AdminDate = {
-  id: string;
-  nameBn: string;
-  originBn: string;
-  pricePerKg: number;
-  color: string;
-  descBn: string;
-  hasImage: boolean;
-  imageVersion: number;
   sortOrder: number;
   active: boolean;
 };
@@ -76,12 +63,11 @@ type AdminConfig = {
 type AdminData = {
   config: AdminConfig;
   packages: AdminPackage[];
-  dates: AdminDate[];
   ribbons: AdminRibbon[];
   orders: BoxOrderPublic[];
 };
 
-type Tab = "settings" | "packages" | "dates" | "ribbons" | "orders";
+type Tab = "settings" | "packages" | "ribbons" | "orders";
 
 const money = (n: number) => `৳${Math.round(n).toLocaleString("en-IN")}`;
 
@@ -97,7 +83,6 @@ export default function BoxBuilderAdmin({ open, onClose }: { open: boolean; onCl
 
   // add forms
   const [showAddPkg, setShowAddPkg] = useState(false);
-  const [showAddDate, setShowAddDate] = useState(false);
   const [showAddRib, setShowAddRib] = useState(false);
 
   const load = useCallback(async () => {
@@ -166,7 +151,7 @@ export default function BoxBuilderAdmin({ open, onClose }: { open: boolean; onCl
     }
   }
 
-  async function entity(kind: "package" | "date" | "ribbon", action: "create" | "update" | "delete", payload: Record<string, unknown>) {
+  async function entity(kind: "package" | "ribbon", action: "create" | "update" | "delete", payload: Record<string, unknown>) {
     setSavingEntity(true);
     try {
       const res = await fetch(withBasePath("/api/admin/box-builder"), {
@@ -186,41 +171,6 @@ export default function BoxBuilderAdmin({ open, onClose }: { open: boolean; onCl
       return false;
     } finally {
       setSavingEntity(false);
-    }
-  }
-
-  async function uploadImage(id: string, file: File) {
-    try {
-      const dataUrl = await fileToCompressedDataUrl(file, 700, 0.8);
-      const res = await fetch(withBasePath("/api/admin/box-builder/date-image"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, dataUrl }),
-      });
-      const json = (await res.json()) as { ok?: boolean; error?: string };
-      if (res.ok && json.ok) {
-        toast.success("ছবি আপলোড হয়েছে");
-        load();
-      } else {
-        toast.error(json.error || "আপলোড করা যায়নি");
-      }
-    } catch {
-      toast.error("ছবি প্রসেস করা যায়নি");
-    }
-  }
-
-  async function removeImage(id: string) {
-    try {
-      const res = await fetch(withBasePath(`/api/admin/box-builder/date-image?id=${encodeURIComponent(id)}`), { method: "DELETE" });
-      const json = (await res.json()) as { ok?: boolean; error?: string };
-      if (res.ok && json.ok) {
-        toast.success("ছবি মুছে ফেলা হয়েছে");
-        load();
-      } else {
-        toast.error(json.error || "মুছে ফেলা যায়নি");
-      }
-    } catch {
-      toast.error("সংযোগ সমস্যা — আবার চেষ্টা করুন");
     }
   }
 
@@ -308,7 +258,7 @@ export default function BoxBuilderAdmin({ open, onClose }: { open: boolean; onCl
                 <Package size={18} className="shrink-0 text-gold-deep" />
                 <div className="min-w-0">
                   <h2 className="font-bengali text-base font-bold text-brand">বক্স বিল্ডার ম্যানেজমেন্ট</h2>
-                  <p className="font-bengali text-[11px] text-stone-warm">নিজের বক্স সাজান — প্যাকেজিং, খেজুর, রিবন ও অর্ডার</p>
+                  <p className="font-bengali text-[11px] text-stone-warm">নিজের বক্স সাজান — প্যাকেজিং, রিবন ও অর্ডার · খেজুর আসে পণ্য থেকে</p>
                 </div>
               </div>
               <button
@@ -327,7 +277,6 @@ export default function BoxBuilderAdmin({ open, onClose }: { open: boolean; onCl
                 [
                   { id: "settings", label: "সেটিংস" },
                   { id: "packages", label: "প্যাকেজিং" },
-                  { id: "dates", label: "খেজুর" },
                   { id: "ribbons", label: "রিবন" },
                   { id: "orders", label: `অর্ডার${newOrders > 0 ? ` (${toBn(newOrders)})` : ""}` },
                 ] as const
@@ -366,6 +315,10 @@ export default function BoxBuilderAdmin({ open, onClose }: { open: boolean; onCl
                         </div>
                         <SwitchRow checked={cfg.enabled} onChange={(v) => setCfg({ ...cfg, enabled: v })} label="বক্স বিল্ডার চালু" />
                       </div>
+
+                      <p className="rounded-2xl border border-brand/25 bg-[#eef7f0] px-4 py-3 font-bengali text-[11px] leading-relaxed text-brand">
+                        🌴 বক্সে ভরানোর খেজুরগুলো এখন মালিক প্যানেলের <b>পণ্য</b> থেকেই আসে — নাম, উৎস, দাম/কেজি ও ছবি সেখানে সেট করুন। স্টকে থাকা ও &quot;বক্স বিল্ডার&quot; চালু করা পণ্যই শুধু বক্সে ভরানো যাবে।
+                      </p>
 
                       <Field label="শিরোনাম (বাংলা)">
                         <input value={cfg.titleBn} onChange={(e) => setCfg({ ...cfg, titleBn: e.target.value })} className={inputCls} />
@@ -495,36 +448,6 @@ export default function BoxBuilderAdmin({ open, onClose }: { open: boolean; onCl
                         >
                           <Plus size={15} />
                           নতুন প্যাকেজিং
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* ── dates tab ── */}
-                  {tab === "dates" && (
-                    <div className="mx-auto max-w-lg space-y-4">
-                      {data.dates.map((d) => (
-                        <DateCard key={d.id} d={d} onSave={(payload) => entity("date", "update", payload)} onDelete={() => entity("date", "delete", { id: d.id })} onUpload={(file) => uploadImage(d.id, file)} onRemoveImage={() => removeImage(d.id)} disabled={savingEntity} />
-                      ))}
-                      {showAddDate ? (
-                        <DateCard
-                          d={null}
-                          onSave={async (payload) => {
-                            const ok = await entity("date", "create", payload);
-                            if (ok) setShowAddDate(false);
-                            return ok;
-                          }}
-                          onCancel={() => setShowAddDate(false)}
-                          disabled={savingEntity}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setShowAddDate(true)}
-                          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-gold/50 bg-gold/10 font-bengali text-sm font-bold text-brand-deep transition hover:bg-gold/20"
-                        >
-                          <Plus size={15} />
-                          নতুন খেজুর
                         </button>
                       )}
                     </div>
@@ -769,155 +692,6 @@ function PackageCard({
           <Plus size={13} />
           সাইজ যোগ করুন
         </button>
-      </div>
-      <div className="mt-3 flex gap-2">
-        <button
-          type="button"
-          onClick={save}
-          disabled={busy || disabled}
-          className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-brand font-bengali text-sm font-bold text-cream transition hover:bg-brand-soft disabled:opacity-60"
-        >
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />}
-          সেভ করুন
-        </button>
-        {onCancel && (
-          <button type="button" onClick={onCancel} className="h-10 rounded-xl border border-brand/30 px-4 font-bengali text-sm font-bold text-brand transition hover:bg-brand/10">
-            বাতিল
-          </button>
-        )}
-      </div>
-    </CardShell>
-  );
-}
-
-/** Date variety editor — d=null means "add new". */
-function DateCard({
-  d,
-  onSave,
-  onCancel,
-  onDelete,
-  onUpload,
-  onRemoveImage,
-  disabled,
-}: {
-  d: AdminDate | null;
-  onSave: (payload: Record<string, unknown>) => Promise<boolean>;
-  onCancel?: () => void;
-  onDelete?: () => void;
-  onUpload?: (file: File) => void;
-  onRemoveImage?: () => void;
-  disabled: boolean;
-}) {
-  const [nameBn, setNameBn] = useState(d?.nameBn ?? "");
-  const [originBn, setOriginBn] = useState(d?.originBn ?? "");
-  const [price, setPrice] = useState(String(d?.pricePerKg ?? 0));
-  const [color, setColor] = useState(d?.color ?? "#6b4423");
-  const [descBn, setDescBn] = useState(d?.descBn ?? "");
-  const [active, setActive] = useState(d?.active ?? true);
-  const [busy, setBusy] = useState(false);
-
-  async function save() {
-    if (!nameBn.trim()) {
-      toast.warning("খেজুরের নাম দিন");
-      return;
-    }
-    setBusy(true);
-    const ok = await onSave({
-      ...(d ? { id: d.id } : {}),
-      nameBn,
-      originBn,
-      pricePerKg: Number(price) || 0,
-      color,
-      descBn,
-      active,
-    });
-    setBusy(false);
-    if (ok && !d) onCancel?.();
-  }
-
-  return (
-    <CardShell dim={disabled || (d ? !active : false)}>
-      <div className="flex items-center gap-3 pb-2">
-        <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#f2e2c4] to-[#e2c793]">
-          {d?.hasImage ? (
-            <img
-              src={withBasePath(`/api/box-builder/date-image/${encodeURIComponent(d.id)}?v=${d.imageVersion}`)}
-              alt={d.nameBn}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-lg" style={{ background: color }} />
-          )}
-        </div>
-        <p className="min-w-0 flex-1 truncate font-bengali text-sm font-bold text-brand">{d ? d.nameBn : "নতুন খেজুর"}</p>
-        {d && (
-          <div className="flex items-center gap-2">
-            <span className={cn("text-[11px] font-bold", active ? "text-brand" : "text-stone-warm")}>{active ? "চালু" : "বন্ধ"}</span>
-            <SwitchRow checked={active} onChange={setActive} label="খেজুর চালু" />
-            {onDelete && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(`${d.nameBn} মুছে ফেলবেন?`)) onDelete();
-                }}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-brick/70 transition hover:bg-brick/10 hover:text-brick"
-                aria-label="মুছে ফেলুন"
-              >
-                <Trash2 size={15} />
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-      {d && onUpload && (
-        <div className="flex items-center gap-2 pb-2.5">
-          <label className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-brand/30 px-2.5 font-bengali text-[11px] font-bold text-brand transition hover:bg-brand/10">
-            <ImagePlus size={13} />
-            {d.hasImage ? "ছবি বদলান" : "ছবি দিন"}
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) onUpload(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          {d.hasImage && onRemoveImage && (
-            <button
-              type="button"
-              onClick={onRemoveImage}
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-brick/30 px-2.5 font-bengali text-[11px] font-bold text-brick transition hover:bg-brick/10"
-            >
-              <X size={13} />
-              ছবি সরান
-            </button>
-          )}
-        </div>
-      )}
-      <div className="grid grid-cols-2 gap-2.5">
-        <Field label="নাম (বাংলা)">
-          <input value={nameBn} onChange={(e) => setNameBn(e.target.value)} className={inputCls} placeholder="যেমন: আজওয়া" />
-        </Field>
-        <Field label="উৎস">
-          <input value={originBn} onChange={(e) => setOriginBn(e.target.value)} className={inputCls} placeholder="মদিনা" />
-        </Field>
-        <Field label="দাম / কেজি (৳)">
-          <input type="number" min="0" value={price} onChange={(e) => setPrice(e.target.value)} className={inputCls} />
-        </Field>
-        <Field label="রঙ (SVG প্রিভিউ)">
-          <div className="flex h-10 items-center gap-2 rounded-xl border border-brand/30 bg-white px-2">
-            <input type="color" value={/^#[0-9a-fA-F]{6}$/.test(color) ? color : "#6b4423"} onChange={(e) => setColor(e.target.value)} className="h-6 w-8 cursor-pointer rounded" aria-label="রঙ বাছুন" />
-            <input value={color} onChange={(e) => setColor(e.target.value)} className="w-full bg-transparent font-mono text-xs outline-none" />
-          </div>
-        </Field>
-      </div>
-      <div className="mt-2.5">
-        <Field label="বর্ণনা">
-          <textarea value={descBn} rows={2} onChange={(e) => setDescBn(e.target.value)} className={cn(inputCls, "h-auto py-2")} />
-        </Field>
       </div>
       <div className="mt-3 flex gap-2">
         <button

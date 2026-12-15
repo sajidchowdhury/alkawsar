@@ -107,10 +107,9 @@ export async function GET(req: NextRequest) {
 
   try {
     await ensureBoxSeed();
-    const [cfg, packages, dates, ribbons, orders, meta] = await Promise.all([
+    const [cfg, packages, ribbons, orders, meta] = await Promise.all([
       db.boxConfig.findUnique({ where: { id: "main" } }),
       db.boxPackage.findMany({ orderBy: { sortOrder: "asc" } }),
-      db.boxDate.findMany({ orderBy: { sortOrder: "asc" } }),
       db.boxRibbon.findMany({ orderBy: { sortOrder: "asc" } }),
       db.boxOrder.findMany({ orderBy: { createdAt: "desc" }, take: 200 }),
       db.siteMeta.findUnique({ where: { id: "main" }, select: { whatsapp: true } }),
@@ -139,18 +138,6 @@ export async function GET(req: NextRequest) {
           sizes: parseSizes(p.sizes),
           sortOrder: p.sortOrder,
           active: p.active,
-        })),
-        dates: dates.map((d) => ({
-          id: d.id,
-          nameBn: d.nameBn,
-          originBn: d.originBn,
-          pricePerKg: d.pricePerKg,
-          color: d.color,
-          descBn: d.descBn,
-          hasImage: Boolean(d.imageData),
-          imageVersion: d.imageVersion,
-          sortOrder: d.sortOrder,
-          active: d.active,
         })),
         ribbons: ribbons.map((r) => ({
           id: r.id,
@@ -229,10 +216,12 @@ export async function PUT(req: NextRequest) {
   }
 }
 
-// ─── POST: create / update / delete packages, dates and ribbons ─────────────
+// ─── POST: create / update / delete packages and ribbons ────────────────────
+// Date varieties are catalog products — they are managed in /api/admin/catalog
+// and /api/admin/products, not here.
 
 type EntityBody = {
-  kind?: unknown; // package | date | ribbon
+  kind?: unknown; // package | ribbon
   action?: unknown; // create | update | delete
   data?: unknown;
 };
@@ -295,44 +284,6 @@ export async function POST(req: NextRequest) {
       if (body.action === "delete") {
         if (!id) return NextResponse.json({ ok: false, error: "আইডি দিন" }, { status: 400 });
         await db.boxPackage.delete({ where: { id } });
-        return NextResponse.json({ ok: true });
-      }
-    }
-
-    // ── dates ──
-    if (body.kind === "date") {
-      if (body.action === "create") {
-        const nameBn = cleanStr(data.nameBn, 60);
-        if (!nameBn) return NextResponse.json({ ok: false, error: "খেজুরের নাম দিন" }, { status: 400 });
-        const max = await db.boxDate.aggregate({ _max: { sortOrder: true } });
-        const row = await db.boxDate.create({
-          data: {
-            nameBn,
-            originBn: cleanStr(data.originBn, 40),
-            pricePerKg: cleanPrice(data.pricePerKg),
-            color: cleanColor(data.color) || "#6b4423",
-            descBn: cleanStr(data.descBn, 200),
-            sortOrder: (max._max.sortOrder ?? 0) + 1,
-          },
-        });
-        return NextResponse.json({ ok: true, id: row.id });
-      }
-      if (body.action === "update") {
-        if (!id) return NextResponse.json({ ok: false, error: "আইডি দিন" }, { status: 400 });
-        const update: Record<string, unknown> = {};
-        const nameBn = cleanStr(data.nameBn, 60);
-        if (nameBn) update.nameBn = nameBn;
-        if (data.originBn !== undefined) update.originBn = cleanStr(data.originBn, 40);
-        if (data.pricePerKg !== undefined) update.pricePerKg = cleanPrice(data.pricePerKg);
-        if (data.color !== undefined) update.color = cleanColor(data.color) || "#6b4423";
-        if (data.descBn !== undefined) update.descBn = cleanStr(data.descBn, 200);
-        if (typeof data.active === "boolean") update.active = data.active;
-        await db.boxDate.update({ where: { id }, data: update });
-        return NextResponse.json({ ok: true });
-      }
-      if (body.action === "delete") {
-        if (!id) return NextResponse.json({ ok: false, error: "আইডি দিন" }, { status: 400 });
-        await db.boxDate.delete({ where: { id } });
         return NextResponse.json({ ok: true });
       }
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
@@ -63,6 +63,8 @@ export default function AdminPanel({
   const [addPackSize, setAddPackSize] = useState("");
   const [addTypeBn, setAddTypeBn] = useState("");
   const [addTypeEn, setAddTypeEn] = useState("");
+  const [addOriginBn, setAddOriginBn] = useState("");
+  const [addPricePerKg, setAddPricePerKg] = useState("");
   const [addKgPerBox, setAddKgPerBox] = useState("");
 
   // Quote-builder fields (per product) + delivery settings
@@ -71,6 +73,13 @@ export default function AdminPanel({
   const [quoteWhatsapp, setQuoteWhatsapp] = useState("");
   const [quoteEmail, setQuoteEmail] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
+
+  // Box-builder fields (per product) — pulled from the admin-only feed because
+  // the public catalog never carries prices.
+  const [origins, setOrigins] = useState<Record<string, string>>({});
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [colors, setColors] = useState<Record<string, string>>({});
+  const [inBox, setInBox] = useState<Record<string, boolean>>({});
 
   // Category management
   const [showAddCat, setShowAddCat] = useState(false);
@@ -109,6 +118,7 @@ export default function AdminPanel({
   // Initialize the form each time the panel opens.
   useEffect(() => {
     if (open) syncFormFromData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Restore session when opened.
@@ -121,6 +131,41 @@ export default function AdminPanel({
       .catch(() => setAuthed(false))
       .finally(() => setChecking(false));
   }, [open]);
+
+  // Box-builder fields (origin, per-kg price, color, box on/off) live behind
+  // the admin cookie — the public catalog feed never carries prices.
+  const loadBoxFields = useCallback(async () => {
+    try {
+      const res = await fetch(withBasePath("/api/admin/catalog"), { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        ok?: boolean;
+        box?: Record<string, { originBn: string; pricePerKg: number; color: string; inBoxBuilder: boolean }>;
+      };
+      if (!json?.ok || !json.box) return;
+      const or: Record<string, string> = {};
+      const pr: Record<string, string> = {};
+      const co: Record<string, string> = {};
+      const ib: Record<string, boolean> = {};
+      for (const [slug, b] of Object.entries(json.box)) {
+        or[slug] = b.originBn ?? "";
+        pr[slug] = b.pricePerKg > 0 ? String(b.pricePerKg) : "";
+        co[slug] = b.color || "#6b4423";
+        ib[slug] = b.inBoxBuilder;
+      }
+      setOrigins(or);
+      setPrices(pr);
+      setColors(co);
+      setInBox(ib);
+    } catch {
+      // silent — the owner can still manage everything else
+    }
+  }, []);
+
+  // Load the box-builder fields once the owner is logged in.
+  useEffect(() => {
+    if (open && authed) loadBoxFields();
+  }, [open, authed, loadBoxFields]);
 
   const productsInGrid = useMemo(() => data?.products ?? [], [data]);
   const categories = useMemo(() => effectiveCategories(data?.categories), [data]);
@@ -181,16 +226,32 @@ export default function AdminPanel({
         };
       }
 
+      // Box-builder fields: per-kg price shows on /box-builder only — the
+      // quotation stays price-free. Slugs that never loaded from the admin
+      // feed (e.g. added after open) are skipped so real values stay intact.
+      const boxOut: Record<string, { originBn: string; pricePerKg: number; color: string; inBoxBuilder: boolean }> = {};
+      for (const p of dataRef.current?.products ?? []) {
+        if (!(p.slug in origins)) continue;
+        const price = Number(prices[p.slug]);
+        boxOut[p.slug] = {
+          originBn: origins[p.slug] ?? "",
+          pricePerKg: Number.isFinite(price) && price > 0 ? Math.round(price) : 0,
+          color: colors[p.slug] || "#6b4423",
+          inBoxBuilder: inBox[p.slug] ?? true,
+        };
+      }
+
       const res = await fetch(withBasePath("/api/admin/catalog"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stock, packSizes: packSizesOut, types: typesOut }),
+        body: JSON.stringify({ stock, packSizes: packSizesOut, types: typesOut, box: boxOut }),
       });
       const json = await res.json();
       if (res.ok && json.ok) {
         toast.success("ক্যাটালগ হালনাগাদ হয়েছে — ওয়েবসাইটে এখনই দেখা যাবে");
         setSavedCount(json.changed ?? 0);
         onSaved();
+        loadBoxFields();
       } else {
         toast.error(json.error || "সেভ করা যায়নি");
       }
@@ -281,6 +342,8 @@ export default function AdminPanel({
     setAddPackSize("");
     setAddTypeBn("");
     setAddTypeEn("");
+    setAddOriginBn("");
+    setAddPricePerKg("");
     setAddKgPerBox("");
     setShowAdd(false);
   }
@@ -302,6 +365,8 @@ export default function AdminPanel({
           packSizeBn: addPackSize,
           typeBn: addTypeBn,
           typeEn: addTypeEn,
+          originBn: addOriginBn,
+          pricePerKg: Number(addPricePerKg) > 0 ? Math.round(Number(addPricePerKg)) : 0,
           kgPerBox: Number(addKgPerBox) > 0 ? Number(addKgPerBox) : 3,
         }),
       });
@@ -310,6 +375,7 @@ export default function AdminPanel({
         toast.success(`"${addNameBn}" যোগ হয়েছে — ক্যাটালগে এখনই দেখা যাবে`);
         resetAddForm();
         onSaved();
+        loadBoxFields();
       } else {
         toast.error(json.error || "যোগ করা যায়নি");
       }
@@ -686,6 +752,69 @@ export default function AdminPanel({
                         </div>
                       </div>
                     </div>
+
+                    {/* box-builder fields — এই পণ্য দিয়ে বক্স সাজানো যাবে কি না,
+                        সাথে উৎস ও কেজিপ্রতি দাম (দাম শুধু বক্স বিল্ডারে দেখাবে) */}
+                    <div className={cn("mt-2.5 rounded-xl border border-gold/20 bg-cream/60 p-2.5", !(inBox[p.slug] ?? true) && "opacity-60")}>
+                      <div className="flex items-center justify-between gap-2 pb-1.5">
+                        <p className="text-[10px] font-semibold text-stone-warm">বক্স বিল্ডার — নিজের বক্স সাজান</p>
+                        <div className="flex items-center gap-2">
+                          <span className={cn("text-[11px] font-bold", inBox[p.slug] ?? true ? "text-brand" : "text-stone-warm")}>
+                            {inBox[p.slug] ?? true ? "চালু" : "বন্ধ"}
+                          </span>
+                          <Switch
+                            checked={inBox[p.slug] ?? true}
+                            onCheckedChange={(v) => setInBox((s) => ({ ...s, [p.slug]: v }))}
+                            aria-label={`${p.nameBn} বক্স বিল্ডারে দেখাবে`}
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-[1fr_84px] gap-2">
+                        <div className="space-y-1">
+                          <Label htmlFor={`origin-${p.slug}`} className="text-[11px] text-stone-warm">
+                            উৎস
+                          </Label>
+                          <Input
+                            id={`origin-${p.slug}`}
+                            value={origins[p.slug] ?? ""}
+                            onChange={(e) => setOrigins((s) => ({ ...s, [p.slug]: e.target.value.slice(0, 40) }))}
+                            placeholder="যেমন: মদিনা"
+                            className="h-9 font-bengali text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor={`price-${p.slug}`} className="text-[11px] text-stone-warm">
+                            দাম/কেজি ৳
+                          </Label>
+                          <Input
+                            id={`price-${p.slug}`}
+                            inputMode="numeric"
+                            value={prices[p.slug] ?? ""}
+                            onChange={(e) =>
+                              setPrices((s) => ({ ...s, [p.slug]: e.target.value.replace(/[^0-9]/g, "").slice(0, 7) }))
+                            }
+                            placeholder="900"
+                            className="h-9 text-sm"
+                          />
+                        </div>
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <Label htmlFor={`color-${p.slug}`} className="shrink-0 text-[11px] text-stone-warm">
+                          রঙ (বক্স প্রিভিউ)
+                        </Label>
+                        <input
+                          id={`color-${p.slug}`}
+                          type="color"
+                          value={/^#[0-9a-fA-F]{6}$/.test(colors[p.slug] ?? "") ? colors[p.slug] : "#6b4423"}
+                          onChange={(e) => setColors((s) => ({ ...s, [p.slug]: e.target.value }))}
+                          className="h-6 w-8 cursor-pointer rounded"
+                          aria-label={`${p.nameBn} রঙ`}
+                        />
+                        <p className="ml-auto text-right text-[10px] leading-tight text-stone-warm">
+                          দাম শুধু বক্স বিল্ডারে দেখাবে — কোটেশনে যাবে না
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 ))}
 
@@ -805,6 +934,36 @@ export default function AdminPanel({
                           className="h-11"
                         />
                       </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="add-origin" className="text-xs">
+                            উৎস (ঐচ্ছিক)
+                          </Label>
+                          <Input
+                            id="add-origin"
+                            value={addOriginBn}
+                            onChange={(e) => setAddOriginBn(e.target.value.slice(0, 40))}
+                            placeholder="যেমন: মদিনা"
+                            className="h-11 font-bengali"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="add-price" className="text-xs">
+                            দাম/কেজি ৳ (বক্স বিল্ডার)
+                          </Label>
+                          <Input
+                            id="add-price"
+                            inputMode="numeric"
+                            value={addPricePerKg}
+                            onChange={(e) => setAddPricePerKg(e.target.value.replace(/[^0-9]/g, "").slice(0, 7))}
+                            placeholder="900"
+                            className="h-11"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[10px] leading-relaxed text-stone-warm">
+                        দামটি শুধু বক্স বিল্ডার পেজে দেখাবে — কোটেশনে কোনো দাম যাবে না।
+                      </p>
                       <div className="space-y-1.5">
                         <Label htmlFor="add-desc" className="text-xs">
                           ছোট বর্ণনা (ঐচ্ছিক)
@@ -1073,7 +1232,7 @@ export default function AdminPanel({
                     <h3 className="font-bengali text-sm font-bold text-brand">বক্স বিল্ডার — নিজের বক্স সাজান</h3>
                   </div>
                   <p className="pb-3 text-[10px] leading-relaxed text-stone-warm">
-                    হিরোর &quot;নিজের বক্স সাজান&quot; বাটনের পুরো অভিজ্ঞতা — প্যাকেজিং, খেজুর, রিবন, ফি ও ডেলিভারি চার্জ বদলান, আর নতুন বক্স অর্ডার দেখুন।
+                    হিরোর &quot;নিজের বক্স সাজান&quot; বাটনের পুরো অভিজ্ঞতা — প্যাকেজিং, রিবন, ফি ও ডেলিভারি চার্জ বদলান, আর নতুন বক্স অর্ডার দেখুন। বক্সে ভরানোর খেজুর আসে উপরের পণ্যগুলো থেকেই — স্টকে থাকা ও &quot;বক্স বিল্ডার&quot; চালু পণ্যই সেখানে দেখা যাবে।
                   </p>
                   <Button
                     type="button"

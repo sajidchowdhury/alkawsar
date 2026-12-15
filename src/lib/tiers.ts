@@ -13,6 +13,9 @@ export type ProductDef = {
   category: string;
   typeBn: string;
   typeEn: string;
+  originBn: string;
+  pricePerKg: number;
+  color: string;
   kgPerBox: number;
   packSizeBn: string;
   sortOrder: number;
@@ -53,7 +56,7 @@ export function categoryLabelBn(id: string, list?: PublicCategory[] | null): str
 }
 
 /** Seed catalog — bump SEED_VERSION to push new/renamed items to existing databases. */
-export const SEED_VERSION = 4;
+export const SEED_VERSION = 5;
 
 export const PRODUCTS_DEF: ProductDef[] = [
   {
@@ -65,6 +68,9 @@ export const PRODUCTS_DEF: ProductDef[] = [
     category: "dates",
     typeBn: "সুক্কারি",
     typeEn: "Sukkari",
+    originBn: "সৌদি আরব",
+    pricePerKg: 900,
+    color: "#8a5a28",
     kgPerBox: 3,
     packSizeBn: "৩ কেজি",
     sortOrder: 1,
@@ -78,6 +84,9 @@ export const PRODUCTS_DEF: ProductDef[] = [
     category: "dates",
     typeBn: "সুক্কারি",
     typeEn: "Sukkari",
+    originBn: "সৌদি আরব",
+    pricePerKg: 750,
+    color: "#6e3f1f",
     kgPerBox: 3,
     packSizeBn: "৩ কেজি",
     sortOrder: 2,
@@ -91,6 +100,9 @@ export const PRODUCTS_DEF: ProductDef[] = [
     category: "dates",
     typeBn: "শামিয়া",
     typeEn: "Shamia",
+    originBn: "সৌদি আরব",
+    pricePerKg: 850,
+    color: "#5d3319",
     kgPerBox: 3,
     packSizeBn: "৩ কেজি",
     sortOrder: 3,

@@ -15,6 +15,65 @@ import {
 
 let seeded = false;
 
+/** One-time carry-over of the old BoxDate table into Product rows. The box
+ * builder now fills boxes from the product catalog, so any date varieties the
+ * owner had configured there become products instead of being lost. */
+async function migrateBoxDatesIntoProducts(): Promise<void> {
+  try {
+    const rows = await db.$queryRaw<
+      {
+        nameBn: string;
+        originBn: string;
+        pricePerKg: number;
+        color: string;
+        descBn: string;
+        imageData: string | null;
+        imageVersion: number;
+        sortOrder: number;
+      }[]
+    >`SELECT "nameBn", "originBn", "pricePerKg", "color", "descBn", "imageData", "imageVersion", "sortOrder" FROM "BoxDate" WHERE "active" = 1 ORDER BY "sortOrder"`;
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i];
+      if (!r?.nameBn) continue;
+      const existing = await db.product.findFirst({ where: { nameBn: r.nameBn } });
+      if (existing) {
+        // Product already covers this variety — copy the box-builder extras
+        // only into fields the owner has not touched yet.
+        await db.product.update({
+          where: { id: existing.id },
+          data: {
+            ...(existing.originBn === "" ? { originBn: r.originBn } : {}),
+            ...(existing.pricePerKg === 0 && r.pricePerKg > 0 ? { pricePerKg: r.pricePerKg } : {}),
+            ...(existing.color === "#6b4423" && r.color ? { color: r.color } : {}),
+            ...(existing.imageData === null && r.imageData
+              ? { imageData: r.imageData, imageVersion: r.imageVersion }
+              : {}),
+          },
+        });
+      } else {
+        await db.product.create({
+          data: {
+            slug: `box-date-${i + 1}-${Date.now().toString(36)}`,
+            nameBn: r.nameBn,
+            nameEn: r.nameBn,
+            gradeBn: "প্রিমিয়াম",
+            descBn: r.descBn,
+            category: "dates",
+            originBn: r.originBn,
+            pricePerKg: r.pricePerKg,
+            color: r.color || "#6b4423",
+            imageData: r.imageData,
+            imageVersion: r.imageVersion,
+            sortOrder: r.sortOrder,
+          },
+        });
+      }
+    }
+  } catch {
+    // BoxDate table already dropped (or never existed) — nothing to carry over.
+  }
+}
+
 export async function ensureSeed(): Promise<void> {
   if (seeded) return;
   try {
@@ -41,7 +100,17 @@ export async function ensureSeed(): Promise<void> {
     const currentVersion = meta?.seedVersion ?? 0;
 
     if (currentVersion < SEED_VERSION) {
+      // v5: box-builder dates moved into the product catalog.
+      await migrateBoxDatesIntoProducts();
+
       for (const p of PRODUCTS_DEF) {
+        const existing = await db.product.findUnique({ where: { slug: p.slug } });
+        // Never overwrite owner-edited box fields: fill price only when unset,
+        // origin/color only when still at their untouched defaults.
+        const price = existing && existing.pricePerKg > 0 ? existing.pricePerKg : p.pricePerKg;
+        const origin = existing && existing.originBn !== "" ? existing.originBn : p.originBn;
+        const color =
+          existing && existing.color !== "" && existing.color !== "#6b4423" ? existing.color : p.color;
         await db.product.upsert({
           where: { slug: p.slug },
           update: {
@@ -52,6 +121,9 @@ export async function ensureSeed(): Promise<void> {
             category: p.category,
             typeBn: p.typeBn,
             typeEn: p.typeEn,
+            originBn: origin,
+            pricePerKg: price,
+            color,
             kgPerBox: p.kgPerBox,
             packSizeBn: p.packSizeBn,
             sortOrder: p.sortOrder,
@@ -65,6 +137,9 @@ export async function ensureSeed(): Promise<void> {
             category: p.category,
             typeBn: p.typeBn,
             typeEn: p.typeEn,
+            originBn: p.originBn,
+            pricePerKg: p.pricePerKg,
+            color: p.color,
             kgPerBox: p.kgPerBox,
             packSizeBn: p.packSizeBn,
             sortOrder: p.sortOrder,

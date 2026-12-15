@@ -1,9 +1,10 @@
 // ─── Box Builder seeding ──────────────────────────────────────────────────────
-// Fresh databases get the starter catalog (packages, date varieties, ribbons,
-// config). Runs once per process; owner edits afterwards are never touched.
+// Fresh databases get the starter setup (packages, ribbons, config). Date
+// varieties come from the product catalog — no separate seeding here.
+// Runs once per process; owner edits afterwards are never touched.
 
 import { db } from "@/lib/db";
-import { BOX_DEFAULT_DATES, BOX_DEFAULT_DELIVERY_TIERS, BOX_DEFAULT_PACKAGES, BOX_DEFAULT_RIBBONS } from "./box-defaults";
+import { BOX_DEFAULT_DELIVERY_TIERS, BOX_DEFAULT_PACKAGES, BOX_DEFAULT_RIBBONS } from "./box-defaults";
 
 let seeded = false;
 
@@ -33,13 +34,6 @@ export async function ensureBoxSeed(): Promise<void> {
             sortOrder: p.sortOrder,
           },
         });
-      }
-    }
-
-    const dateCount = await db.boxDate.count();
-    if (dateCount === 0) {
-      for (const d of BOX_DEFAULT_DATES) {
-        await db.boxDate.create({ data: { ...d } });
       }
     }
 

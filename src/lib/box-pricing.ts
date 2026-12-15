@@ -65,11 +65,13 @@ export async function priceBox(
   const items: BoxLineItem[] = [];
   let datesCost = 0;
   for (const it of input.items) {
-    const d = await db.boxDate.findUnique({ where: { id: it.dateId } });
-    if (!d || !d.active) return null;
+    // dateId is the product slug — only catalog products that are in stock and
+    // enabled for the box builder can be priced into an order.
+    const d = await db.product.findUnique({ where: { slug: it.dateId } });
+    if (!d || !d.inBoxBuilder || d.stock !== "available") return null;
     const total = Math.round(d.pricePerKg * Number(it.kg));
     datesCost += total;
-    items.push({ dateId: d.id, name: d.nameBn, kg: Number(it.kg), total });
+    items.push({ dateId: d.slug, name: d.nameBn, kg: Number(it.kg), total });
   }
 
   let ribbonName = "";
