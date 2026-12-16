@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { ensureBoxSeed } from "@/lib/box-seed";
 import { parseDeliveryTiers, priceOrder } from "@/lib/box-pricing";
+import { sendBoxOrderEmail } from "@/lib/mailer";
 import type { BoxConfigPublic, BoxOrderPayload } from "@/lib/box-types";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
 
     const [cfg, meta] = await Promise.all([
       db.boxConfig.findUnique({ where: { id: "main" } }),
-      db.siteMeta.findUnique({ where: { id: "main" }, select: { whatsapp: true } }),
+      db.siteMeta.findUnique({ where: { id: "main" }, select: { whatsapp: true, email: true } }),
     ]);
     if (cfg && !cfg.enabled) {
       return NextResponse.json({ ok: false, error: "বক্স বিল্ডার এখন বন্ধ আছে" }, { status: 403 });
@@ -87,6 +88,28 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    // Notify the owner by e-mail (admin panel → settings → e-mail). A missing
+    // Gmail SMTP config or an SMTP hiccup must never fail the order itself.
+    let emailed = false;
+    const ownerEmail = (meta?.email ?? "").trim();
+    if (ownerEmail) {
+      try {
+        emailed = await sendBoxOrderEmail(ownerEmail, {
+          orderId: order.id,
+          name: order.name,
+          phone: order.phone,
+          address: order.address,
+          lines: priced.lines,
+          boxTotal: priced.boxTotal,
+          deliveryKg: priced.deliveryKg,
+          delivery: priced.delivery,
+          grandTotal: priced.grandTotal,
+        });
+      } catch (err) {
+        console.error("box order e-mail failed", err);
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       orderId: order.id,
@@ -95,6 +118,7 @@ export async function POST(req: NextRequest) {
       deliveryKg: priced.deliveryKg,
       grandTotal: priced.grandTotal,
       whatsapp: config.whatsapp,
+      emailed,
     });
   } catch (err) {
     console.error("POST /api/box-builder/order failed", err);

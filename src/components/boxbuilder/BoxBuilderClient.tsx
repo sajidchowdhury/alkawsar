@@ -6,16 +6,16 @@
 // database and are managed from the owner panel. Orders land in the DB (the
 // owner sees them in the panel) with a one-tap WhatsApp handoff.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, CheckCircle2, Copy, Loader2, Minus, Package, Phone, Plus, ShoppingCart, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Loader2, Minus, Navigation, Package, Phone, Plus, ShoppingCart, X } from "lucide-react";
 import { toast } from "sonner";
 import { withBasePath } from "@/lib/base-path";
 import { toBn } from "@/lib/bn";
 import { cn } from "@/lib/utils";
 import LogoMark from "@/components/landing/LogoMark";
-import { BoxPreview, PackageIcon, dateImageSrc } from "./box-visuals";
+import { BoxPreview, PackageIcon, RibbonSwatch, dateImageSrc } from "./box-visuals";
 import {
   deliveryCostFor,
   fruitSwatch,
@@ -36,6 +36,7 @@ type PlacedOrder = {
   deliveryKg: number;
   grandTotal: number;
   whatsapp: string;
+  emailed: boolean;
   waText: string;
 };
 
@@ -75,6 +76,19 @@ export default function BoxBuilderClient() {
 
   // date detail modal
   const [modalDate, setModalDate] = useState<PublicBoxDate | null>(null);
+
+  // carousels (packaging / dates) + Google-Maps location capture
+  const pkgTrack = useRef<HTMLDivElement>(null);
+  const [pkgActive, setPkgActive] = useState(0);
+  const [pkgCanPrev, setPkgCanPrev] = useState(false);
+  const [pkgCanNext, setPkgCanNext] = useState(false);
+  const dateTrack = useRef<HTMLDivElement>(null);
+  const [dateActive, setDateActive] = useState(0);
+  const [dateCanPrev, setDateCanPrev] = useState(false);
+  const [dateCanNext, setDateCanNext] = useState(false);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [geo, setGeo] = useState<{ lat: number; lng: number } | null>(null);
 
   const config = data?.config;
   const stepKg = config?.stepKg ?? 0.25;
@@ -267,6 +281,106 @@ export default function BoxBuilderClient() {
     setChambers(new Array(chamberMode ? pkg!.chambers : 4).fill(null));
   }
 
+  // ── wizard navigation ─────────────────────────────────────────────────
+  function goStep(n: 1 | 2 | 3) {
+    setStep(n);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  const remainingText = size
+    ? chamberMode
+      ? `${toBn(Math.max(0, capUnits - units))}টি চেম্বার বাকি`
+      : `${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} বাকি`
+    : "";
+
+  // what the primary nav button does right now (shared by mobile dock + desktop bar)
+  const dockNext: { label: string; disabled: boolean; go: (() => void) | null } = (() => {
+    if (!size) return { label: "প্যাকেজ বাছুন", disabled: false, go: () => goStep(1) };
+    if (!full) {
+      if (step === 1) return { label: "খেজুর দিন", disabled: false, go: () => goStep(2) };
+      return { label: remainingText || "বক্স পূরণ করুন", disabled: true, go: null };
+    }
+    if (step < 3) return { label: "সাজসজ্জা →", disabled: false, go: () => goStep(3) };
+    return { label: "কার্টে যোগ করুন ✓", disabled: false, go: addToCart };
+  })();
+
+  const stepMeta = [
+    { n: 1, label: "প্যাকেজিং", done: Boolean(size) },
+    { n: 2, label: "খেজুর বাছাই", done: full },
+    { n: 3, label: "রিবন ও কার্ড", done: Boolean(ribbonId || cardText.trim()) },
+  ] as const;
+
+  // ── carousels — scroll-snap tracks with peeking neighbours ─────────────
+  function centerKid(el: HTMLElement, kid: HTMLElement, smooth = true) {
+    el.scrollTo({ left: kid.offsetLeft - (el.clientWidth - kid.offsetWidth) / 2, behavior: smooth ? "smooth" : "auto" });
+  }
+
+  function trackGo(track: React.RefObject<HTMLDivElement | null>, i: number) {
+    const el = track.current;
+    if (!el) return;
+    const kid = (el.children[Math.max(0, Math.min(el.children.length - 1, i))] as HTMLElement) ?? null;
+    if (kid) centerKid(el, kid);
+  }
+
+  function trackOnScroll(
+    el: HTMLDivElement,
+    setActive: (i: number) => void,
+    setCanPrev: (v: boolean) => void,
+    setCanNext: (v: boolean) => void,
+    onSettle?: (i: number) => void
+  ) {
+    const kids = Array.from(el.children) as HTMLElement[];
+    if (!kids.length) return;
+    const center = el.scrollLeft + el.clientWidth / 2;
+    let best = 0;
+    let bd = Infinity;
+    kids.forEach((k, i) => {
+      const d = Math.abs(k.offsetLeft + k.offsetWidth / 2 - center);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    setActive(best);
+    setCanPrev(el.scrollLeft > 6);
+    setCanNext(el.scrollLeft < el.scrollWidth - el.clientWidth - 6);
+    if (onSettle) {
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+      settleTimer.current = setTimeout(() => onSettle(best), 350);
+    }
+  }
+
+  function pkgOnScroll() {
+    const el = pkgTrack.current;
+    if (!el) return;
+    trackOnScroll(el, setPkgActive, setPkgCanPrev, setPkgCanNext, (i) => {
+      // swiping settles on a package → select it (mirrors a tap on the card)
+      const p = packages[i];
+      if (p && p.id !== pkgId) selectPackage(p.id);
+    });
+  }
+
+  function dateOnScroll() {
+    const el = dateTrack.current;
+    if (!el) return;
+    trackOnScroll(el, setDateActive, setDateCanPrev, setDateCanNext);
+  }
+
+  // pre-select the first package so the live box is never empty on arrival
+  useEffect(() => {
+    if (!pkgId && packages.length > 0) selectPackage(packages[0].id);
+  }, [packages]);
+
+  // keep the packaging carousel centered on the chosen package
+  useEffect(() => {
+    if (step !== 1) return;
+    const el = pkgTrack.current;
+    if (!el) return;
+    const i = packages.findIndex((p) => p.id === pkgId);
+    const kid = (el.children[i >= 0 ? i : 0] as HTMLElement) ?? null;
+    if (kid) centerKid(el, kid, false);
+  }, [step, pkgId, packages]);
+
   function addToCart() {
     if (!size || !pkg || !full) return;
     let items: BoxCartLine["items"];
@@ -357,6 +471,7 @@ export default function BoxBuilderClient() {
         deliveryKg?: number;
         grandTotal?: number;
         whatsapp?: string;
+        emailed?: boolean;
       };
       if (!res.ok || !json.ok || !json.orderId) {
         toast.error(json.error ?? "অর্ডার নেওয়া যায়নি — আবার চেষ্টা করুন");
@@ -369,6 +484,7 @@ export default function BoxBuilderClient() {
         deliveryKg: json.deliveryKg ?? deliveryKgTotal,
         grandTotal: json.grandTotal ?? grandTotal,
         whatsapp: json.whatsapp ?? "",
+        emailed: Boolean(json.emailed),
         // build the WhatsApp handoff text now, while the cart is still loaded
         waText: buildOrderText(cart, {
           orderId: json.orderId,
@@ -447,6 +563,48 @@ export default function BoxBuilderClient() {
     }
   }
 
+  /** Google-Maps assisted address: GPS → readable address into the box,
+   * plus a live map preview and a pin link for the delivery man. */
+  async function useMyLocation() {
+    if (!("geolocation" in navigator)) {
+      toast.error("এই ব্রাউজারে লোকেশন সাপোর্ট নেই — ঠিকানা হাতে লিখুন");
+      return;
+    }
+    setLocating(true);
+    try {
+      const pos = await new Promise<GeolocationPosition>((res, rej) =>
+        navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 })
+      );
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      setGeo({ lat, lng });
+      let filled = "";
+      try {
+        const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=bn`, {
+          headers: { Accept: "application/json" },
+        });
+        if (r.ok) {
+          const j = (await r.json()) as { display_name?: string };
+          filled = String(j.display_name ?? "")
+            .split(",")
+            .slice(0, 6)
+            .join(",")
+            .trim();
+        }
+      } catch {
+        /* geocoder unreachable — the coordinates still work */
+      }
+      const pin = `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+      const text = `${filled ? `${filled} — ` : ""}📍 Google Maps: ${pin}`;
+      setAddress(text.slice(0, 200));
+      toast.success("লোকেশন যোগ হয়েছে ✓ — প্রয়োজনে ঠিকানা এডিট করুন");
+    } catch {
+      toast.error("লোকেশন নেওয়া যায়নি — পারমিশন দিন বা ঠিকানা হাতে লিখুন");
+    } finally {
+      setLocating(false);
+    }
+  }
+
   // ── loading / failed / disabled states ─────────────────────────────────────
   if (loading) {
     return (
@@ -505,7 +663,7 @@ export default function BoxBuilderClient() {
 
   // ── main render ────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-cream pb-[74px] text-ink md:pb-0">
+    <div className="min-h-screen bg-cream pb-[88px] text-ink md:pb-28">
       {/* header */}
       <header className="bg-gradient-to-br from-brand-deep to-[#4a2e18] text-cream">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
@@ -544,50 +702,58 @@ export default function BoxBuilderClient() {
         </div>
       </header>
 
-      {/* steps bar */}
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 pb-1 pt-3.5">
-        {(
-          [
-            { n: 1, label: "প্যাকেজিং", done: Boolean(size) },
-            { n: 2, label: "খেজুর বাছাই", done: full },
-            { n: 3, label: "রিবন ও কার্ড", done: Boolean(ribbonId || cardText.trim()) },
-          ] as const
-        ).map((s, i) => (
-          <div key={s.n} className="flex items-center gap-2">
-            {i > 0 && <span className="h-px w-3.5 bg-gold/40" aria-hidden />}
-            <button
-              type="button"
-              onClick={() => setStep(s.n)}
-              className={cn(
-                "flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-bengali text-[13px] transition",
-                step === s.n
-                  ? "border-gold bg-white font-semibold text-ink shadow-sm"
-                  : s.done
-                    ? "border-brand/40 bg-white text-ink"
-                    : "border-gold/25 bg-white/70 text-stone-warm"
+      {/* steps bar — compact single-row stepper, never wraps on small screens */}
+      <div className="mx-auto flex max-w-6xl flex-nowrap items-center gap-1.5 px-4 pb-1 pt-3.5">
+        {stepMeta.map((s, i) => {
+          const active = step === s.n;
+          return (
+            <Fragment key={s.n}>
+              {i > 0 && (
+                <span
+                  className={cn("h-[2px] min-w-1.5 flex-1 rounded-full", stepMeta[i - 1].done || step > i ? "bg-gold" : "bg-gold/25")}
+                  aria-hidden
+                />
               )}
-            >
-              <span
+              <button
+                type="button"
+                onClick={() => goStep(s.n)}
                 className={cn(
-                  "flex h-5.5 w-5.5 items-center justify-center rounded-full text-[11px] font-bold",
-                  step === s.n ? "bg-gold text-white" : s.done ? "bg-brand text-white" : "bg-linen text-stone-warm"
+                  "flex shrink-0 items-center gap-1.5 rounded-full font-bengali transition",
+                  active ? "bg-gold p-1 pr-3.5 text-white shadow-md shadow-gold/30" : s.done ? "p-1 text-brand" : "p-1 text-stone-warm"
                 )}
+                aria-current={active ? "step" : undefined}
               >
-                {toBn(s.n)}
-              </span>
-              {s.label}
-            </button>
-          </div>
-        ))}
+                <span
+                  className={cn(
+                    "flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold",
+                    active ? "bg-white/25 text-white" : s.done ? "bg-brand text-white" : "border border-gold/30 bg-white"
+                  )}
+                >
+                  {s.done && !active ? <Check size={13} /> : toBn(s.n)}
+                </span>
+                <span className={cn("text-[12.5px] font-bold", active ? "inline" : "hidden sm:inline")}>{s.label}</span>
+              </button>
+            </Fragment>
+          );
+        })}
+        <span
+          className={cn("h-[2px] min-w-1.5 flex-1 rounded-full", step === 3 && full ? "bg-gold" : "bg-gold/25")}
+          aria-hidden
+        />
         <button
           type="button"
           onClick={() => openDrawer("cart")}
-          className="flex items-center gap-2 rounded-full border border-gold/25 bg-white/70 px-3.5 py-1.5 font-bengali text-[13px] text-stone-warm transition hover:border-gold"
+          className="flex shrink-0 items-center gap-1.5 rounded-full p-1 font-bengali text-stone-warm transition hover:text-brand"
         >
-          <span className="flex h-5.5 w-5.5 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-white">
-            {toBn(4)}
+          <span className="relative flex h-7 w-7 items-center justify-center rounded-full border border-gold/30 bg-white text-xs font-bold">
+            {cart.length > 0 ? <Check size={13} className="text-brand" /> : toBn(4)}
+            {cart.length > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-brick px-0.5 text-[9px] font-bold text-white">
+                {toBn(cart.length)}
+              </span>
+            )}
           </span>
-          অর্ডার
+          <span className="hidden text-[12.5px] font-bold sm:inline">অর্ডার</span>
         </button>
       </div>
 
@@ -602,7 +768,7 @@ export default function BoxBuilderClient() {
         <main className="mx-auto grid max-w-6xl gap-6 px-4 pb-11 pt-2 md:grid-cols-[minmax(0,1fr)_400px]">
           {/* ── left: wizard panes ── */}
           <section>
-            {/* step 1 — packaging */}
+            {/* step 1 — packaging: center-stage carousel, neighbours peek from the sides */}
             {step === 1 && (
               <div>
                 <h2 className="mb-3 mt-3.5 flex flex-wrap items-center gap-2.5 font-bengali text-lg font-bold">
@@ -610,185 +776,275 @@ export default function BoxBuilderClient() {
                     {toBn(1)}
                   </span>
                   প্যাকেজিং বাছাই করুন
+                  <span className="font-bengali text-xs font-normal text-stone-warm">স্লাইড করে সব বাক্স দেখুন</span>
                 </h2>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {packages.map((p) => {
-                    const sel = p.id === pkgId;
-                    return (
-                      <div
-                        key={p.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => selectPackage(p.id)}
-                        onKeyDown={(e) => e.key === "Enter" && selectPackage(p.id)}
-                        className={cn(
-                          "cursor-pointer rounded-2xl border-2 bg-linen p-3.5 text-center transition",
-                          sel ? "border-gold bg-[#fff8ea] shadow-md shadow-gold/20" : "border-gold/25 hover:border-gold/60"
-                        )}
-                      >
-                        <PackageIcon icon={p.icon} className="mx-auto h-14 w-14" />
-                        <p className="mt-1.5 font-bengali text-[15px] font-bold">{p.nameBn}</p>
-                        <p className="min-h-8 font-bengali text-xs text-stone-warm">{p.descBn}</p>
-                        <div className="mt-1 flex flex-wrap justify-center gap-1" onClick={(e) => e.stopPropagation()}>
-                          {p.sizes.map((s, i) => (
-                            <button
-                              key={i}
-                              type="button"
-                              onClick={() => selectPackage(p.id, i)}
-                              className={cn(
-                                "min-w-[42%] flex-1 rounded-full border-[1.5px] bg-white px-1 py-1 text-xs font-semibold",
-                                sel && sizeIdx === i ? "border-gold bg-gold text-white" : "border-gold/30 text-gold-deep hover:border-gold"
-                              )}
-                            >
-                              {toBn(s.kg)} কেজি
-                            </button>
-                          ))}
-                        </div>
-                        {p.chambers > 0 && (
-                          <p className="mt-1.5 text-[10px] font-semibold text-brand">
-                            {toBn(p.chambers)}টি চেম্বার · প্রতিটিতে {toBn(Math.round(stepKg * 1000))} গ্রাম
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={!size}
-                    onClick={() => setStep(2)}
-                    className={cn(
-                      "inline-block rounded-full px-8 py-3 font-bengali text-sm font-bold text-white transition",
-                      size ? "bg-gradient-to-br from-gold to-gold-deep hover:brightness-105 active:scale-[.98]" : "bg-stone-warm/30 text-stone-warm"
-                    )}
+                <div className="relative">
+                  <div
+                    ref={pkgTrack}
+                    onScroll={pkgOnScroll}
+                    className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth py-1"
                   >
-                    পরের ধাপ →
-                  </button>
-                  {!size && <span className="font-bengali text-xs text-stone-warm">প্রথমে প্যাকেজিং ও সাইজ বাছাই করুন</span>}
+                    {packages.map((p, i) => {
+                      const sel = p.id === pkgId;
+                      return (
+                        <div
+                          key={p.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => selectPackage(p.id)}
+                          onKeyDown={(e) => e.key === "Enter" && selectPackage(p.id)}
+                          className={cn(
+                            "w-[62%] shrink-0 cursor-pointer snap-center rounded-2xl border-2 bg-linen p-3.5 text-center transition-all duration-300 sm:w-[52%] lg:w-[42%]",
+                            i === pkgActive ? "scale-100" : "scale-[.94]",
+                            sel
+                              ? "border-gold bg-[#fff8ea] shadow-md shadow-gold/20"
+                              : i === pkgActive
+                                ? "border-gold/45 opacity-80"
+                                : "border-gold/25 opacity-45"
+                          )}
+                        >
+                          <PackageIcon icon={p.icon} className="mx-auto h-14 w-14" />
+                          <p className="mt-1.5 font-bengali text-[15px] font-bold">
+                            {p.nameBn}
+                            {sel && (
+                              <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-gold px-2 py-0.5 align-[2px] text-[10px] font-bold text-white">
+                                ✓ নির্বাচিত
+                              </span>
+                            )}
+                          </p>
+                          <p className="min-h-8 font-bengali text-xs text-stone-warm">{p.descBn}</p>
+                          <div className="mt-1 flex flex-wrap justify-center gap-1" onClick={(e) => e.stopPropagation()}>
+                            {p.sizes.map((s, si) => (
+                              <button
+                                key={si}
+                                type="button"
+                                onClick={() => selectPackage(p.id, si)}
+                                className={cn(
+                                  "min-w-[42%] flex-1 rounded-full border-[1.5px] bg-white px-1 py-1 text-xs font-semibold",
+                                  sel && sizeIdx === si ? "border-gold bg-gold text-white" : "border-gold/30 text-gold-deep hover:border-gold"
+                                )}
+                              >
+                                {toBn(s.kg)} কেজি
+                              </button>
+                            ))}
+                          </div>
+                          {p.chambers > 0 && (
+                            <p className="mt-1.5 text-[10px] font-semibold text-brand">
+                              {toBn(p.chambers)}টি চেম্বার · প্রতিটিতে {toBn(Math.round(stepKg * 1000))} গ্রাম
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {pkgCanPrev && (
+                    <button
+                      type="button"
+                      onClick={() => trackGo(pkgTrack, pkgActive - 1)}
+                      aria-label="আগের প্যাকেজিং"
+                      className="absolute left-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold/30 bg-white/90 text-ink shadow-md backdrop-blur transition hover:bg-white active:scale-95"
+                    >
+                      <ChevronLeft size={17} />
+                    </button>
+                  )}
+                  {pkgCanNext && (
+                    <button
+                      type="button"
+                      onClick={() => trackGo(pkgTrack, pkgActive + 1)}
+                      aria-label="পরের প্যাকেজিং"
+                      className="absolute right-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold/30 bg-white/90 text-ink shadow-md backdrop-blur transition hover:bg-white active:scale-95"
+                    >
+                      <ChevronRight size={17} />
+                    </button>
+                  )}
                 </div>
+                {packages.length > 1 && (
+                  <>
+                    <div className="mt-3 flex items-center justify-center gap-1.5">
+                      {packages.map((p, i) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          aria-label={p.nameBn}
+                          onClick={() => trackGo(pkgTrack, i)}
+                          className={cn("h-2 rounded-full transition-all", i === pkgActive ? "w-6 bg-gold" : "w-2 bg-gold/30 hover:bg-gold/60")}
+                        />
+                      ))}
+                    </div>
+                    <p className="mt-1.5 flex items-center justify-center gap-1 font-bengali text-[11px] text-stone-warm">
+                      <motion.span animate={{ x: [-1, -4, -1] }} transition={{ repeat: Infinity, duration: 1.3 }} className="inline-block">
+                        ←
+                      </motion.span>
+                      স্লাইড করে অন্য প্যাকেজিংও দেখুন
+                      <motion.span animate={{ x: [1, 4, 1] }} transition={{ repeat: Infinity, duration: 1.3 }} className="inline-block">
+                        →
+                      </motion.span>
+                    </p>
+                  </>
+                )}
               </div>
             )}
 
-            {/* step 2 — dates */}
+            {/* step 2 — dates: multi-card carousel, packaging chip always on top */}
             {step === 2 && (
               <div>
-                <h2 className="mb-3 mt-3.5 flex flex-wrap items-center gap-2.5 font-bengali text-lg font-bold">
+                <h2 className="mb-2.5 mt-3.5 flex flex-wrap items-center gap-2.5 font-bengali text-lg font-bold">
                   <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-gold text-sm font-bold text-white">
                     {toBn(2)}
                   </span>
                   খেজুর বাছাই করুন
-                  <span className="font-bengali text-xs font-normal text-stone-warm">
-                    কেজিপ্রতি দাম · ছবিতে ক্লিক করে বড় করে দেখুন
-                  </span>
+                  <span className="font-bengali text-xs font-normal text-stone-warm">কেজিপ্রতি দাম · ছবিতে ক্লিক করে বড় করে দেখুন</span>
                 </h2>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {dates.map((d) => {
-                    const n = chamberMode ? chambers.filter((c) => c === d.id).length : (mix[d.id] ?? 0);
-                    const sub =
-                      chamberMode && n > 0
-                        ? money(Math.round(d.pricePerKg * n * stepKg))
-                        : !chamberMode && n > 0
-                          ? money(Math.round(d.pricePerKg * n))
-                          : "";
-                    const imgSrc = dateImageSrc(d.id, d.color, d.hasImage, d.imageVersion, withBasePath);
-                    return (
-                      <div
-                        key={d.id}
-                        className={cn("rounded-2xl border-2 bg-linen p-3 transition", n > 0 ? "border-gold bg-[#fff8ea]" : "border-gold/25")}
-                      >
-                        <div className="flex items-center gap-2.5">
+
+                {/* your packaging — always visible while picking dates */}
+                {pkg && size && (
+                  <button
+                    type="button"
+                    onClick={() => goStep(1)}
+                    className="mb-2 flex items-center gap-2 rounded-full border border-gold/40 bg-white px-3 py-1.5 font-bengali text-xs font-bold text-ink shadow-sm transition hover:border-gold active:scale-[.98]"
+                  >
+                    <PackageIcon icon={pkg.icon} className="h-4.5 w-4.5" />
+                    {pkg.nameBn} · {weightLabelBn(size.kg, toBn)}
+                    <span className="font-normal text-stone-warm">— বদলাতে চাপুন</span>
+                  </button>
+                )}
+
+                <div className="relative">
+                  <div
+                    ref={dateTrack}
+                    onScroll={dateOnScroll}
+                    className="no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth py-1"
+                  >
+                    {dates.map((d) => {
+                      const n = chamberMode ? chambers.filter((c) => c === d.id).length : (mix[d.id] ?? 0);
+                      const sub =
+                        chamberMode && n > 0
+                          ? money(Math.round(d.pricePerKg * n * stepKg))
+                          : !chamberMode && n > 0
+                            ? money(Math.round(d.pricePerKg * n))
+                            : "";
+                      const imgSrc = dateImageSrc(d.id, d.color, d.hasImage, d.imageVersion, withBasePath);
+                      return (
+                        <div
+                          key={d.id}
+                          className={cn(
+                            "w-[46%] shrink-0 snap-center rounded-2xl border-2 bg-linen p-2 transition sm:w-[31.5%] lg:w-[23.5%]",
+                            n > 0 ? "border-gold bg-[#fff8ea]" : "border-gold/25"
+                          )}
+                        >
                           <button
                             type="button"
                             onClick={() => setModalDate(d)}
-                            className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#f2e2c4] to-[#e2c793] transition hover:scale-105"
                             title="ছবি বড় করে দেখুন"
                             aria-label={`${d.nameBn} বড় করে দেখুন`}
+                            className="relative block h-[86px] w-full overflow-hidden rounded-lg bg-gradient-to-br from-[#f2e2c4] to-[#e2c793] transition hover:opacity-90"
                           >
                             <img src={imgSrc} alt={d.nameBn} loading="lazy" className="h-full w-full object-cover" />
+                            {d.originBn && (
+                              <span className="absolute left-1 top-1 rounded-md bg-white/85 px-1.5 py-0.5 text-[9px] font-bold text-[#8a6f4d] backdrop-blur-sm">
+                                {d.originBn}
+                              </span>
+                            )}
                           </button>
-                          <div className="min-w-0">
-                            <p className="font-bengali text-[15px] font-bold">
-                              {d.nameBn}
-                              {d.originBn && (
-                                <span className="ml-1.5 rounded-md bg-[#f1e7d2] px-1.5 py-0.5 align-[1px] text-[10px] text-[#8a6f4d]">
-                                  {d.originBn}
-                                </span>
-                              )}
-                            </p>
-                            <p className="font-bengali text-sm font-bold text-gold-deep">{money(d.pricePerKg)} / কেজি</p>
-                            <p className="text-[11px] text-stone-warm/80">🔍 ছবিতে ক্লিক করে দেখুন</p>
-                          </div>
+                          <p className="mt-1.5 truncate font-bengali text-[13px] font-bold">{d.nameBn}</p>
+                          <p className="font-bengali text-xs font-bold text-gold-deep">{money(d.pricePerKg)} / কেজি</p>
                           {sub && (
-                            <span className="ml-auto shrink-0 rounded-lg bg-[#eef7f0] px-2.5 py-1 font-bengali text-[13px] font-bold text-brand">
-                              {sub}
-                            </span>
+                            <span className="mt-1 inline-block rounded-md bg-[#eef7f0] px-1.5 py-0.5 font-bengali text-[10.5px] font-bold text-brand">{sub}</span>
                           )}
-                        </div>
-                        <div className="mt-2 flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => subDate(d.id)}
-                            disabled={n <= 0}
-                            className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-gold/30 bg-white font-bold transition enabled:hover:border-gold enabled:hover:bg-[#fff8ea] disabled:opacity-35"
-                            aria-label={`${d.nameBn} কমান`}
-                          >
-                            <Minus size={14} />
-                          </button>
-                          <span className="min-w-16 text-center font-bengali text-sm font-bold">
-                            {n > 0 ? (chamberMode ? `${toBn(n)} চেম্বার` : weightLabelBn(n, toBn)) : "—"}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => addDate(d.id)}
-                            disabled={!size || full}
-                            className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-gold/30 bg-white transition enabled:hover:border-gold enabled:hover:bg-[#fff8ea] disabled:opacity-35"
-                            aria-label={`${d.nameBn} যোগ করুন`}
-                          >
-                            <Plus size={14} />
-                          </button>
+                          <div className="mt-1.5 flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => subDate(d.id)}
+                              disabled={n <= 0}
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] border-gold/30 bg-white transition enabled:hover:border-gold enabled:hover:bg-[#fff8ea] disabled:opacity-35"
+                              aria-label={`${d.nameBn} কমান`}
+                            >
+                              <Minus size={13} />
+                            </button>
+                            <span className="min-w-9 flex-1 truncate text-center font-bengali text-[10.5px] font-bold">
+                              {n > 0 ? (chamberMode ? `${toBn(n)} চেম্বার` : weightLabelBn(n, toBn)) : "—"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => addDate(d.id)}
+                              disabled={!size || full}
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] border-gold/30 bg-white transition enabled:hover:border-gold enabled:hover:bg-[#fff8ea] disabled:opacity-35"
+                              aria-label={`${d.nameBn} যোগ করুন`}
+                            >
+                              <Plus size={13} />
+                            </button>
+                          </div>
                           <button
                             type="button"
                             onClick={() => fillDate(d.id)}
                             disabled={!size || full}
-                            className="ml-auto rounded-full bg-[#f6ead0] px-3 py-1.5 font-bengali text-xs font-bold text-gold-deep transition enabled:hover:bg-[#f0dfba] disabled:opacity-40"
+                            className="mt-1.5 w-full rounded-full bg-[#f6ead0] py-1 font-bengali text-[11px] font-bold text-gold-deep transition enabled:hover:bg-[#f0dfba] disabled:opacity-40"
                           >
                             বাকিটা পূরণ
                           </button>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  <button type="button" onClick={() => setStep(1)} className="font-bengali text-sm font-semibold text-gold-deep underline underline-offset-4">
-                    ← আগের ধাপ
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!full}
-                    onClick={() => setStep(3)}
-                    className={cn(
-                      "rounded-full px-8 py-3 font-bengali text-sm font-bold text-white transition",
-                      full ? "bg-gradient-to-br from-gold to-gold-deep hover:brightness-105 active:scale-[.98]" : "bg-stone-warm/30 text-stone-warm"
-                    )}
-                  >
-                    পরের ধাপ →
-                  </button>
-                  {full ? (
-                    <button type="button" onClick={addToCart} className="font-bengali text-sm font-semibold text-gold-deep underline underline-offset-4">
-                      এই বক্স এখনই কার্টে দিন ✓
+                      );
+                    })}
+                  </div>
+                  {dateCanPrev && (
+                    <button
+                      type="button"
+                      onClick={() => trackGo(dateTrack, dateActive - 1)}
+                      aria-label="আগের খেজুর"
+                      className="absolute left-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold/30 bg-white/90 text-ink shadow-md backdrop-blur transition hover:bg-white active:scale-95"
+                    >
+                      <ChevronLeft size={17} />
                     </button>
-                  ) : (
-                    size && (
-                      <span className="font-bengali text-xs text-stone-warm">
-                        {chamberMode
-                          ? `${toBn(capUnits - units)}টি চেম্বার বাকি`
-                          : `${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} বাকি — বক্স পূরণ করুন`}
-                      </span>
-                    )
+                  )}
+                  {dateCanNext && (
+                    <button
+                      type="button"
+                      onClick={() => trackGo(dateTrack, dateActive + 1)}
+                      aria-label="পরের খেজুর"
+                      className="absolute right-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold/30 bg-white/90 text-ink shadow-md backdrop-blur transition hover:bg-white active:scale-95"
+                    >
+                      <ChevronRight size={17} />
+                    </button>
                   )}
                 </div>
+
+                {dates.length > 1 && (
+                  <>
+                    <div className="mt-2.5 flex items-center justify-center gap-1.5">
+                      {dates.map((d, i) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          aria-label={d.nameBn}
+                          onClick={() => trackGo(dateTrack, i)}
+                          className={cn("h-2 rounded-full transition-all", i === dateActive ? "w-6 bg-gold" : "w-2 bg-gold/30 hover:bg-gold/60")}
+                        />
+                      ))}
+                    </div>
+                    <p className="mt-1.5 flex items-center justify-center gap-1 font-bengali text-[11px] text-stone-warm">
+                      <motion.span animate={{ x: [-1, -4, -1] }} transition={{ repeat: Infinity, duration: 1.3 }} className="inline-block">
+                        ←
+                      </motion.span>
+                      স্লাইড করে আরও খেজুর দেখুন
+                      <motion.span animate={{ x: [1, 4, 1] }} transition={{ repeat: Infinity, duration: 1.3 }} className="inline-block">
+                        →
+                      </motion.span>
+                    </p>
+                  </>
+                )}
+
+                {size && !full && (
+                  <p className="mt-3 flex justify-center font-bengali text-xs text-stone-warm">
+                    {chamberMode
+                      ? `${toBn(Math.max(0, capUnits - units))}টি চেম্বার খালি আছে — খেজুর দিয়ে ভরান`
+                      : `${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} জায়গা বাকি — বক্স পূরণ করুন`}
+                  </p>
+                )}
+                {full && (
+                  <p className="mt-3 flex justify-center font-bengali text-xs font-bold text-brand">
+                    বক্স পূর্ণ ✓ — এখন রিবন ও কার্ড বাছুন (নিচের বোতামে)
+                  </p>
+                )}
               </div>
             )}
 
@@ -803,18 +1059,28 @@ export default function BoxBuilderClient() {
                   <span className="font-bengali text-xs font-normal text-stone-warm">উপহার সাজানোর জন্য</span>
                 </h2>
                 <div className="rounded-2xl border border-gold/25 bg-linen p-4">
-                  <p className="mb-2.5 font-bengali text-sm font-bold">🎀 রিবন বাছাই করুন</p>
-                  <div className="flex flex-wrap gap-2">
+                  <p className="mb-1 font-bengali text-sm font-bold">🎀 রিবন বাছাই করুন</p>
+                  <p className="mb-3 font-bengali text-xs text-stone-warm">
+                    রং দেখে রিবন বাছুন — চাপলেই নিচের লাইভ বক্সে রিবন বসে যাবে ✓
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                     <button
                       type="button"
                       onClick={() => setRibbonId("")}
                       className={cn(
-                        "flex items-center gap-2 rounded-full border-[1.5px] bg-white px-3.5 py-2 font-bengali text-[13px] font-semibold transition",
-                        ribbonId === "" ? "border-gold bg-gold text-white" : "border-gold/30 text-stone-warm hover:border-gold"
+                        "relative flex flex-col items-center gap-1 rounded-2xl border-2 bg-white p-2.5 transition",
+                        ribbonId === "" ? "border-gold bg-[#fff8ea] shadow-md shadow-gold/20" : "border-gold/25 hover:border-gold/60"
                       )}
                     >
-                      <i className="h-[15px] w-[15px] rounded-full border border-black/10 [background:repeating-linear-gradient(45deg,#ddd,#ddd_3px,#fff_3px,#fff_6px)]" aria-hidden />
-                      রিবন লাগবে না
+                      {ribbonId === "" && (
+                        <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-gold text-white">
+                          <Check size={12} />
+                        </span>
+                      )}
+                      <span className="flex h-14 w-full items-center justify-center rounded-xl bg-linen">
+                        <RibbonSwatch none className="h-11 w-[68px]" />
+                      </span>
+                      <span className="font-bengali text-[12.5px] font-bold leading-tight">রিবন লাগবে না</span>
                     </button>
                     {ribbons.map((r) => (
                       <button
@@ -822,13 +1088,22 @@ export default function BoxBuilderClient() {
                         type="button"
                         onClick={() => setRibbonId(r.id)}
                         className={cn(
-                          "flex items-center gap-2 rounded-full border-[1.5px] bg-white px-3.5 py-2 font-bengali text-[13px] font-semibold transition",
-                          ribbonId === r.id ? "border-gold bg-gold text-white" : "border-gold/30 text-stone-warm hover:border-gold"
+                          "relative flex flex-col items-center gap-1 rounded-2xl border-2 bg-white p-2.5 transition",
+                          ribbonId === r.id ? "border-gold bg-[#fff8ea] shadow-md shadow-gold/20" : "border-gold/25 hover:border-gold/60"
                         )}
                       >
-                        <i className="h-[15px] w-[15px] rounded-full border border-black/10" style={{ background: r.color }} aria-hidden />
-                        {r.nameBn}
-                        {r.price > 0 && ` · ${money(r.price)}`}
+                        {ribbonId === r.id && (
+                          <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-gold text-white">
+                            <Check size={12} />
+                          </span>
+                        )}
+                        <span className="flex h-14 w-full items-center justify-center rounded-xl bg-linen">
+                          <RibbonSwatch color={r.color} className="h-11 w-[68px]" />
+                        </span>
+                        <span className="font-bengali text-[12.5px] font-bold leading-tight">{r.nameBn}</span>
+                        {r.price > 0 && (
+                          <span className="rounded-full bg-[#f6ead0] px-2 py-0.5 font-bengali text-[10px] font-bold text-gold-deep">{money(r.price)}</span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -846,32 +1121,19 @@ export default function BoxBuilderClient() {
                     </p>
                   )}
                 </div>
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  <button type="button" onClick={() => setStep(2)} className="font-bengali text-sm font-semibold text-gold-deep underline underline-offset-4">
-                    ← আগের ধাপ
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!full}
-                    onClick={addToCart}
-                    className={cn(
-                      "rounded-full px-8 py-3 font-bengali text-sm font-bold text-white transition",
-                      full ? "bg-gradient-to-br from-gold to-gold-deep hover:brightness-105 active:scale-[.98]" : "bg-stone-warm/30 text-stone-warm"
-                    )}
-                  >
-                    কার্টে যোগ করুন · {money(boxTotal)}
-                  </button>
-                  <button type="button" onClick={() => openDrawer("cart")} className="font-bengali text-sm font-semibold text-gold-deep underline underline-offset-4">
-                    🛒 কার্ট দেখুন{cart.length > 0 ? ` (${toBn(cart.length)})` : ""}
-                  </button>
-                  {!full && size && (
-                    <span className="font-bengali text-xs text-stone-warm">
+                {full ? (
+                  <p className="mt-3 flex justify-center font-bengali text-xs font-bold text-brand">
+                    কার্টে যোগানোর জন্য প্রস্তুত ✓ — নিচের "কার্টে যোগ করুন" বোতামে চাপুন
+                  </p>
+                ) : (
+                  size && (
+                    <p className="mt-3 flex justify-center font-bengali text-xs text-stone-warm">
                       {chamberMode
-                        ? `${toBn(capUnits - units)}টি চেম্বার বাকি`
-                        : `${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} বাকি — বক্স পূরণ করুন`}
-                    </span>
-                  )}
-                </div>
+                        ? `${toBn(Math.max(0, capUnits - units))}টি চেম্বার বাকি — আগে বক্স পূরণ করুন`
+                        : `${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} বাকি — আগে বক্স পূরণ করুন`}
+                    </p>
+                  )
+                )}
               </div>
             )}
           </section>
@@ -1046,39 +1308,96 @@ export default function BoxBuilderClient() {
         </main>
       )}
 
-      {/* mobile bottom bar */}
-      <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-2.5 border-t border-gold/25 bg-linen px-3.5 py-2.5 shadow-[0_-6px_20px_rgba(0,0,0,.10)] md:hidden">
+      {/* mobile bottom dock — live mini box preview + wizard nav, always visible */}
+      <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-2 border-t border-gold/25 bg-linen/95 px-3 py-2 shadow-[0_-6px_20px_rgba(0,0,0,.12)] backdrop-blur md:hidden">
         <button
           type="button"
-          onClick={() => (size ? document.getElementById("bb-summary-anchor")?.scrollIntoView({ behavior: "smooth" }) : window.scrollTo({ top: 0, behavior: "smooth" }))}
-          className="flex min-w-0 flex-col text-left"
+          onClick={() => document.getElementById("bb-summary-anchor")?.scrollIntoView({ behavior: "smooth" })}
+          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-gold/40 bg-white p-0.5 transition active:scale-95"
+          aria-label="লাইভ বক্স প্রিভিউ দেখুন"
         >
-          <b className="font-bengali text-base leading-tight">{size ? money(boxTotal) : "—"}</b>
-          <span className="truncate font-bengali text-xs text-stone-warm">
-            {size
-              ? chamberMode
-                ? `${toBn(units)}/${toBn(capUnits)} চেম্বার · ${weightLabelBn(filledKg, toBn)}`
-                : `${weightLabelBn(filledKg, toBn)} / ${weightLabelBn(capKg, toBn)}`
-              : "প্রথমে প্যাকেজিং বাছাই করুন"}
+          <BoxPreview
+            icon={pkg?.icon ?? "paper"}
+            sizeKg={size ? size.kg : null}
+            mix={mix}
+            chambers={chamberMode ? chambers : []}
+            ribbonColor={ribbon?.color ?? ""}
+            stepKg={stepKg}
+            nameOf={nameOf}
+            colorOf={colorOf}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => document.getElementById("bb-summary-anchor")?.scrollIntoView({ behavior: "smooth" })}
+          className="min-w-0 flex-1 text-left"
+        >
+          <b className="block font-bengali text-base leading-tight">{size ? money(boxTotal) : "—"}</b>
+          <span className="block truncate font-bengali text-[11px] text-stone-warm">
+            {size ? (full ? `বক্স পূর্ণ ✓ · ${weightLabelBn(filledKg, toBn)}` : remainingText) : "প্রথমে প্যাকেজিং বাছুন"}
           </span>
         </button>
         <button
           type="button"
-          disabled={!full}
-          onClick={addToCart}
+          onClick={() => goStep(Math.max(1, step - 1) as 1 | 2 | 3)}
+          disabled={step === 1}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gold/30 bg-white transition enabled:active:scale-95 disabled:opacity-35"
+          aria-label="আগের ধাপ"
+        >
+          <ChevronLeft size={16} />
+        </button>
+        <button
+          type="button"
+          onClick={dockNext.go ?? undefined}
+          disabled={dockNext.disabled}
           className={cn(
-            "ml-auto shrink-0 rounded-full px-4 py-2.5 font-bengali text-sm font-extrabold text-white transition",
-            full ? "bg-gradient-to-br from-gold to-gold-deep active:scale-95" : "bg-[#d8cbb4] text-[#8a7c66]"
+            "shrink-0 rounded-full px-3.5 py-2.5 font-bengali text-[13px] font-extrabold text-white transition active:scale-95",
+            dockNext.disabled ? "bg-[#d8cbb4] text-[#8a7c66]" : "bg-gradient-to-br from-gold to-gold-deep"
           )}
         >
-          {full
-            ? "কার্টে যোগ করুন ✓"
-            : size
-              ? chamberMode
-                ? `${toBn(Math.max(0, capUnits - units))} চেম্বার বাকি`
-                : `${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} বাকি`
-              : "প্যাকেজ বাছুন"}
+          {dockNext.label}
         </button>
+      </div>
+
+      {/* desktop floating command bar — back / progress dots / contextual next */}
+      <div className="pointer-events-none fixed bottom-5 left-1/2 z-40 hidden -translate-x-1/2 md:block">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-gold/30 bg-white/90 p-1.5 pl-2 shadow-2xl shadow-gold/25 backdrop-blur">
+          <button
+            type="button"
+            onClick={() => goStep(Math.max(1, step - 1) as 1 | 2 | 3)}
+            disabled={step === 1}
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-gold/30 bg-linen text-ink transition enabled:hover:border-gold enabled:active:scale-95 disabled:opacity-35"
+            aria-label="আগের ধাপ"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <div className="flex items-center gap-1.5 px-1">
+            {stepMeta.map((s) => (
+              <button
+                key={s.n}
+                type="button"
+                aria-label={s.label}
+                onClick={() => goStep(s.n)}
+                className={cn(
+                  "h-2.5 rounded-full transition-all",
+                  step === s.n ? "w-7 bg-gradient-to-r from-gold to-gold-deep" : s.done ? "w-2.5 bg-brand/70" : "w-2.5 bg-gold/30 hover:bg-gold/60"
+                )}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={dockNext.go ?? undefined}
+            disabled={dockNext.disabled}
+            className={cn(
+              "flex min-h-10 items-center gap-1.5 rounded-full px-5 font-bengali text-sm font-extrabold text-white transition",
+              dockNext.disabled ? "bg-[#d8cbb4] text-[#8a7c66]" : "bg-gradient-to-br from-gold to-gold-deep hover:brightness-105 active:scale-[.97]"
+            )}
+          >
+            {dockNext.label}
+            {!dockNext.disabled && step < 3 && <ChevronRight size={15} />}
+          </button>
+        </div>
       </div>
 
       {/* date detail modal */}
@@ -1286,6 +1605,38 @@ export default function BoxBuilderClient() {
                         className="w-full rounded-xl border-[1.5px] border-gold/30 bg-white px-3 py-2.5 font-bengali text-base outline-none focus:border-gold"
                       />
                     </label>
+                    <button
+                      type="button"
+                      onClick={useMyLocation}
+                      disabled={locating}
+                      className="mb-3 flex w-full items-center justify-center gap-2 rounded-full border-[1.5px] border-brand/40 bg-[#eef7f0] px-4 py-2.5 font-bengali text-sm font-bold text-brand transition hover:bg-[#e2f1e8] active:scale-[.99] disabled:opacity-60"
+                    >
+                      {locating ? <Loader2 size={15} className="animate-spin" /> : <Navigation size={15} />}
+                      {locating ? "আপনার লোকেশন আনা হচ্ছে…" : "📍 Google Maps থেকে লোকেশন নিন"}
+                    </button>
+                    {geo && (
+                      <div className="mb-3 overflow-hidden rounded-xl border border-gold/30">
+                        <iframe
+                          src={`https://maps.google.com/maps?q=${geo.lat},${geo.lng}&z=16&output=embed`}
+                          title="ডেলিভারি লোকেশন ম্যাপ"
+                          loading="lazy"
+                          className="h-36 w-full border-0"
+                        />
+                        <div className="flex items-center justify-between gap-2 bg-white px-3 py-2">
+                          <span className="truncate text-[11px] text-stone-warm">
+                            📍 {geo.lat.toFixed(5)}, {geo.lng.toFixed(5)}
+                          </span>
+                          <a
+                            href={`https://www.google.com/maps?q=${geo.lat},${geo.lng}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="shrink-0 font-bengali text-xs font-bold text-brand underline underline-offset-2"
+                          >
+                            ম্যাপে দেখুন
+                          </a>
+                        </div>
+                      </div>
+                    )}
                     {config.paymentNoteBn && (
                       <div className="mb-3.5 rounded-xl border border-[#f5c9dc] bg-[#fdeef5] px-3 py-2.5 font-bengali text-[13px] text-[#8c2f57]">
                         📞 {config.paymentNoteBn}
@@ -1320,6 +1671,11 @@ export default function BoxBuilderClient() {
                     <p className="mt-1.5 font-bengali text-sm text-[#5d4c3a]">
                       আমরা শীঘ্রই <b>{normalizePhone(phone) ?? phone}</b> নম্বরে কল করে অর্ডার নিশ্চিত করব — পেমেন্ট হবে <b>বিকাশ</b> বা <b>ক্যাশ অন ডেলিভারি</b>তে।
                     </p>
+                    {lastOrder.emailed && (
+                      <p className="mt-2 font-bengali text-xs font-semibold text-brand">
+                        📧 অর্ডারের সম্পূর্ণ বিবরণ দোকানের ইমেইলেও পাঠানো হয়েছে।
+                      </p>
+                    )}
                     {lastOrder.whatsapp ? (
                       <>
                         <p className="mt-1.5 font-bengali text-xs text-stone-warm">

@@ -202,6 +202,30 @@ export function BoxPreview({ icon, sizeKg, mix, chambers, ribbonColor, stepKg, n
   );
 }
 
+/** Gift-bow illustration drawn in the ribbon's own colour — lets the customer
+ * pick a ribbon by SEEING it, not by reading its name. `none` renders a greyed
+ * bow with a slash for the "রিবন লাগবে না" option. */
+export function RibbonSwatch({ color = "", none = false, className }: { color?: string; none?: boolean; className?: string }) {
+  const c = none ? "#cfc2ab" : color || "#c9972b";
+  return (
+    <svg viewBox="0 0 84 56" className={className} aria-hidden>
+      {/* tails */}
+      <path d="M34,32 C28,44 18,49 10,47" fill="none" stroke={c} strokeWidth="6" strokeLinecap="round" />
+      <path d="M50,32 C56,44 66,49 74,47" fill="none" stroke={c} strokeWidth="6" strokeLinecap="round" />
+      {/* loops */}
+      <ellipse cx="24" cy="22" rx="16" ry="10" fill={c} stroke="rgba(0,0,0,.18)" strokeWidth="1.2" transform="rotate(-14 24 22)" />
+      <ellipse cx="60" cy="22" rx="16" ry="10" fill={c} stroke="rgba(0,0,0,.18)" strokeWidth="1.2" transform="rotate(14 60 22)" />
+      {/* highlights */}
+      <ellipse cx="20" cy="19" rx="6" ry="3.4" fill="#fff" opacity=".35" transform="rotate(-14 20 19)" />
+      <ellipse cx="64" cy="19" rx="6" ry="3.4" fill="#fff" opacity=".35" transform="rotate(14 64 19)" />
+      {/* knot */}
+      <circle cx="42" cy="26" r="8" fill={c} stroke="rgba(0,0,0,.18)" strokeWidth="1.2" />
+      <circle cx="39.5" cy="23.5" r="2.4" fill="#fff" opacity=".4" />
+      {none && <line x1="12" y1="8" x2="72" y2="50" stroke="#8b3a2e" strokeWidth="4.5" strokeLinecap="round" opacity=".85" />}
+    </svg>
+  );
+}
+
 /** Color swatch img src for a variety: uploaded product photo → SVG fallback.
  * Varieties are catalog products now, so photos come from the product image
  * route (id = product slug). */
