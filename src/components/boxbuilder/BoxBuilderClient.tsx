@@ -4,17 +4,19 @@
 // Ported from the approved dates-box-builder.html concept, now fully dynamic:
 // packages, date varieties, ribbons, fees and delivery tiers all come from the
 // database and are managed from the owner panel. Orders land in the DB (the
-// owner sees them in the panel) with a one-tap WhatsApp handoff.
+// owner sees them in the panel) and e-mailed to the owner. Orders are
+// confirmed by a phone call — no WhatsApp handoff in the flow.
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Loader2, Minus, Navigation, Package, Phone, Plus, ShoppingCart, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Loader2, Minus, Navigation, Package, Plus, ShoppingCart, X } from "lucide-react";
 import { toast } from "sonner";
 import { withBasePath } from "@/lib/base-path";
 import { toBn } from "@/lib/bn";
 import { cn } from "@/lib/utils";
 import LogoMark from "@/components/landing/LogoMark";
+import Carousel from "./Carousel";
 import { BoxPreview, PackageIcon, RibbonSwatch, dateImageSrc } from "./box-visuals";
 import {
   deliveryCostFor,
@@ -35,7 +37,6 @@ type PlacedOrder = {
   delivery: number;
   deliveryKg: number;
   grandTotal: number;
-  whatsapp: string;
   emailed: boolean;
   waText: string;
 };
@@ -77,16 +78,12 @@ export default function BoxBuilderClient() {
   // date detail modal
   const [modalDate, setModalDate] = useState<PublicBoxDate | null>(null);
 
-  // carousels (packaging / dates) + Google-Maps location capture
-  const pkgTrack = useRef<HTMLDivElement>(null);
+  // carousels (packaging / dates): `Active` mirrors what's on screen (dots),
+  // `Nav` is the index we WANT centered — dots and remote picks drive it.
   const [pkgActive, setPkgActive] = useState(0);
-  const [pkgCanPrev, setPkgCanPrev] = useState(false);
-  const [pkgCanNext, setPkgCanNext] = useState(false);
-  const dateTrack = useRef<HTMLDivElement>(null);
+  const [pkgNav, setPkgNav] = useState(0);
   const [dateActive, setDateActive] = useState(0);
-  const [dateCanPrev, setDateCanPrev] = useState(false);
-  const [dateCanNext, setDateCanNext] = useState(false);
-  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [dateNav, setDateNav] = useState(0);
   const [locating, setLocating] = useState(false);
   const [geo, setGeo] = useState<{ lat: number; lng: number } | null>(null);
 
@@ -190,6 +187,9 @@ export default function BoxBuilderClient() {
 
   // ── actions ────────────────────────────────────────────────────────────────
   function selectPackage(id: string, idx: number | null = null) {
+    // every selection path also glides the packaging carousel to that card
+    const ni = packages.findIndex((p) => p.id === id);
+    if (ni >= 0) setPkgNav(ni);
     if (pkgId !== id) {
       const had = Object.keys(mix).length > 0 || chambers.filter(Boolean).length > 0;
       setPkgId(id);
@@ -310,76 +310,22 @@ export default function BoxBuilderClient() {
     { n: 3, label: "রিবন ও কার্ড", done: Boolean(ribbonId || cardText.trim()) },
   ] as const;
 
-  // ── carousels — scroll-snap tracks with peeking neighbours ─────────────
-  function centerKid(el: HTMLElement, kid: HTMLElement, smooth = true) {
-    el.scrollTo({ left: kid.offsetLeft - (el.clientWidth - kid.offsetWidth) / 2, behavior: smooth ? "smooth" : "auto" });
-  }
-
-  function trackGo(track: React.RefObject<HTMLDivElement | null>, i: number) {
-    const el = track.current;
-    if (!el) return;
-    const kid = (el.children[Math.max(0, Math.min(el.children.length - 1, i))] as HTMLElement) ?? null;
-    if (kid) centerKid(el, kid);
-  }
-
-  function trackOnScroll(
-    el: HTMLDivElement,
-    setActive: (i: number) => void,
-    setCanPrev: (v: boolean) => void,
-    setCanNext: (v: boolean) => void,
-    onSettle?: (i: number) => void
-  ) {
-    const kids = Array.from(el.children) as HTMLElement[];
-    if (!kids.length) return;
-    const center = el.scrollLeft + el.clientWidth / 2;
-    let best = 0;
-    let bd = Infinity;
-    kids.forEach((k, i) => {
-      const d = Math.abs(k.offsetLeft + k.offsetWidth / 2 - center);
-      if (d < bd) {
-        bd = d;
-        best = i;
-      }
-    });
-    setActive(best);
-    setCanPrev(el.scrollLeft > 6);
-    setCanNext(el.scrollLeft < el.scrollWidth - el.clientWidth - 6);
-    if (onSettle) {
-      if (settleTimer.current) clearTimeout(settleTimer.current);
-      settleTimer.current = setTimeout(() => onSettle(best), 350);
-    }
-  }
-
-  function pkgOnScroll() {
-    const el = pkgTrack.current;
-    if (!el) return;
-    trackOnScroll(el, setPkgActive, setPkgCanPrev, setPkgCanNext, (i) => {
-      // swiping settles on a package → select it (mirrors a tap on the card)
+  // ── carousels — physics tracks (Carousel.tsx) with peeking neighbours ──────
+  // swiping settles on a package → select it (mirrors a tap on the card)
+  const pkgSettle = useCallback(
+    (i: number) => {
       const p = packages[i];
       if (p && p.id !== pkgId) selectPackage(p.id);
-    });
-  }
-
-  function dateOnScroll() {
-    const el = dateTrack.current;
-    if (!el) return;
-    trackOnScroll(el, setDateActive, setDateCanPrev, setDateCanNext);
-  }
+    },
+     
+    [packages, pkgId]
+  );
 
   // pre-select the first package so the live box is never empty on arrival
   useEffect(() => {
     if (!pkgId && packages.length > 0) selectPackage(packages[0].id);
+     
   }, [packages]);
-
-  // keep the packaging carousel centered on the chosen package
-  useEffect(() => {
-    if (step !== 1) return;
-    const el = pkgTrack.current;
-    if (!el) return;
-    const i = packages.findIndex((p) => p.id === pkgId);
-    const kid = (el.children[i >= 0 ? i : 0] as HTMLElement) ?? null;
-    if (kid) centerKid(el, kid, false);
-  }, [step, pkgId, packages]);
 
   function addToCart() {
     if (!size || !pkg || !full) return;
@@ -425,7 +371,8 @@ export default function BoxBuilderClient() {
     setCardText("");
     setRibbonId("");
     setStep(1);
-    toast.success("কার্টে যোগ হয়েছে ✓ — পরের বক্স সাজান, বা কার্টে যান");
+    toast.success("কার্টে যোগ হয়েছে ✓ — চাইলে আরেকটি বক্সও সাজাতে পারেন");
+    openDrawer("cart"); // straight to the cart — checkout is one tap away
   }
 
   function removeFromCart(i: number) {
@@ -470,7 +417,6 @@ export default function BoxBuilderClient() {
         delivery?: number;
         deliveryKg?: number;
         grandTotal?: number;
-        whatsapp?: string;
         emailed?: boolean;
       };
       if (!res.ok || !json.ok || !json.orderId) {
@@ -483,9 +429,8 @@ export default function BoxBuilderClient() {
         delivery: json.delivery ?? deliveryCost,
         deliveryKg: json.deliveryKg ?? deliveryKgTotal,
         grandTotal: json.grandTotal ?? grandTotal,
-        whatsapp: json.whatsapp ?? "",
         emailed: Boolean(json.emailed),
-        // build the WhatsApp handoff text now, while the cart is still loaded
+        // plain-text summary kept for the "copy order details" button
         waText: buildOrderText(cart, {
           orderId: json.orderId,
           name,
@@ -702,8 +647,8 @@ export default function BoxBuilderClient() {
         </div>
       </header>
 
-      {/* steps bar — compact single-row stepper, never wraps on small screens */}
-      <div className="mx-auto flex max-w-6xl flex-nowrap items-center gap-1.5 px-4 pb-1 pt-3.5">
+      {/* steps bar — compact single-row stepper, never wraps or clips on small screens */}
+      <div className="mx-auto flex max-w-6xl flex-nowrap items-center gap-1 px-3 pb-1 pt-3 sm:gap-1.5 sm:px-4 sm:pt-3.5">
         {stepMeta.map((s, i) => {
           const active = step === s.n;
           return (
@@ -731,7 +676,7 @@ export default function BoxBuilderClient() {
                 >
                   {s.done && !active ? <Check size={13} /> : toBn(s.n)}
                 </span>
-                <span className={cn("text-[12.5px] font-bold", active ? "inline" : "hidden sm:inline")}>{s.label}</span>
+                <span className={cn("max-w-[38vw] truncate text-[12.5px] font-bold sm:max-w-none", active ? "inline" : "hidden sm:inline")}>{s.label}</span>
               </button>
             </Fragment>
           );
@@ -778,15 +723,17 @@ export default function BoxBuilderClient() {
                   প্যাকেজিং বাছাই করুন
                   <span className="font-bengali text-xs font-normal text-stone-warm">স্লাইড করে সব বাক্স দেখুন</span>
                 </h2>
-                <div className="relative">
-                  <div
-                    ref={pkgTrack}
-                    onScroll={pkgOnScroll}
-                    className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth py-1"
-                  >
-                    {packages.map((p, i) => {
-                      const sel = p.id === pkgId;
-                      return (
+                <Carousel
+                  count={packages.length}
+                  index={Math.min(pkgNav, Math.max(0, packages.length - 1))}
+                  onIndexChange={setPkgActive}
+                  onSettle={pkgSettle}
+                  ariaLabel="প্যাকেজিং বাছাই"
+                  trackClassName="gap-3 px-[19%] py-1 sm:px-[24%] lg:px-[29%]"
+                >
+                  {packages.map((p, i) => {
+                    const sel = p.id === pkgId;
+                    return (
                         <div
                           key={p.id}
                           role="button"
@@ -794,7 +741,7 @@ export default function BoxBuilderClient() {
                           onClick={() => selectPackage(p.id)}
                           onKeyDown={(e) => e.key === "Enter" && selectPackage(p.id)}
                           className={cn(
-                            "w-[62%] shrink-0 cursor-pointer snap-center rounded-2xl border-2 bg-linen p-3.5 text-center transition-all duration-300 sm:w-[52%] lg:w-[42%]",
+                            "w-[62cqw] shrink-0 cursor-pointer rounded-2xl border-2 bg-linen p-3.5 text-center transition-all duration-300 sm:w-[52cqw] lg:w-[42cqw]",
                             i === pkgActive ? "scale-100" : "scale-[.94]",
                             sel
                               ? "border-gold bg-[#fff8ea] shadow-md shadow-gold/20"
@@ -836,28 +783,7 @@ export default function BoxBuilderClient() {
                         </div>
                       );
                     })}
-                  </div>
-                  {pkgCanPrev && (
-                    <button
-                      type="button"
-                      onClick={() => trackGo(pkgTrack, pkgActive - 1)}
-                      aria-label="আগের প্যাকেজিং"
-                      className="absolute left-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold/30 bg-white/90 text-ink shadow-md backdrop-blur transition hover:bg-white active:scale-95"
-                    >
-                      <ChevronLeft size={17} />
-                    </button>
-                  )}
-                  {pkgCanNext && (
-                    <button
-                      type="button"
-                      onClick={() => trackGo(pkgTrack, pkgActive + 1)}
-                      aria-label="পরের প্যাকেজিং"
-                      className="absolute right-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold/30 bg-white/90 text-ink shadow-md backdrop-blur transition hover:bg-white active:scale-95"
-                    >
-                      <ChevronRight size={17} />
-                    </button>
-                  )}
-                </div>
+                </Carousel>
                 {packages.length > 1 && (
                   <>
                     <div className="mt-3 flex items-center justify-center gap-1.5">
@@ -866,7 +792,7 @@ export default function BoxBuilderClient() {
                           key={p.id}
                           type="button"
                           aria-label={p.nameBn}
-                          onClick={() => trackGo(pkgTrack, i)}
+                          onClick={() => setPkgNav(i)}
                           className={cn("h-2 rounded-full transition-all", i === pkgActive ? "w-6 bg-gold" : "w-2 bg-gold/30 hover:bg-gold/60")}
                         />
                       ))}
@@ -909,13 +835,14 @@ export default function BoxBuilderClient() {
                   </button>
                 )}
 
-                <div className="relative">
-                  <div
-                    ref={dateTrack}
-                    onScroll={dateOnScroll}
-                    className="no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth py-1"
-                  >
-                    {dates.map((d) => {
+                <Carousel
+                  count={dates.length}
+                  index={Math.min(dateNav, Math.max(0, dates.length - 1))}
+                  onIndexChange={setDateActive}
+                  ariaLabel="খেজুর বাছাই"
+                  trackClassName="gap-2.5 px-[27%] py-1 sm:px-[34.5%] lg:px-[38.25%]"
+                >
+                  {dates.map((d) => {
                       const n = chamberMode ? chambers.filter((c) => c === d.id).length : (mix[d.id] ?? 0);
                       const sub =
                         chamberMode && n > 0
@@ -928,7 +855,7 @@ export default function BoxBuilderClient() {
                         <div
                           key={d.id}
                           className={cn(
-                            "w-[46%] shrink-0 snap-center rounded-2xl border-2 bg-linen p-2 transition sm:w-[31.5%] lg:w-[23.5%]",
+                            "w-[46cqw] shrink-0 rounded-2xl border-2 bg-linen p-2 transition sm:w-[31cqw] lg:w-[23.5cqw]",
                             n > 0 ? "border-gold bg-[#fff8ea]" : "border-gold/25"
                           )}
                         >
@@ -947,7 +874,7 @@ export default function BoxBuilderClient() {
                             )}
                           </button>
                           <p className="mt-1.5 truncate font-bengali text-[13px] font-bold">{d.nameBn}</p>
-                          <p className="font-bengali text-xs font-bold text-gold-deep">{money(d.pricePerKg)} / কেজি</p>
+                          <p className="whitespace-nowrap font-bengali text-xs font-bold text-gold-deep">{money(d.pricePerKg)}/কেজি</p>
                           {sub && (
                             <span className="mt-1 inline-block rounded-md bg-[#eef7f0] px-1.5 py-0.5 font-bengali text-[10.5px] font-bold text-brand">{sub}</span>
                           )}
@@ -985,28 +912,7 @@ export default function BoxBuilderClient() {
                         </div>
                       );
                     })}
-                  </div>
-                  {dateCanPrev && (
-                    <button
-                      type="button"
-                      onClick={() => trackGo(dateTrack, dateActive - 1)}
-                      aria-label="আগের খেজুর"
-                      className="absolute left-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold/30 bg-white/90 text-ink shadow-md backdrop-blur transition hover:bg-white active:scale-95"
-                    >
-                      <ChevronLeft size={17} />
-                    </button>
-                  )}
-                  {dateCanNext && (
-                    <button
-                      type="button"
-                      onClick={() => trackGo(dateTrack, dateActive + 1)}
-                      aria-label="পরের খেজুর"
-                      className="absolute right-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold/30 bg-white/90 text-ink shadow-md backdrop-blur transition hover:bg-white active:scale-95"
-                    >
-                      <ChevronRight size={17} />
-                    </button>
-                  )}
-                </div>
+                </Carousel>
 
                 {dates.length > 1 && (
                   <>
@@ -1016,7 +922,7 @@ export default function BoxBuilderClient() {
                           key={d.id}
                           type="button"
                           aria-label={d.nameBn}
-                          onClick={() => trackGo(dateTrack, i)}
+                          onClick={() => setDateNav(i)}
                           className={cn("h-2 rounded-full transition-all", i === dateActive ? "w-6 bg-gold" : "w-2 bg-gold/30 hover:bg-gold/60")}
                         />
                       ))}
@@ -1671,36 +1577,23 @@ export default function BoxBuilderClient() {
                     <p className="mt-1.5 font-bengali text-sm text-[#5d4c3a]">
                       আমরা শীঘ্রই <b>{normalizePhone(phone) ?? phone}</b> নম্বরে কল করে অর্ডার নিশ্চিত করব — পেমেন্ট হবে <b>বিকাশ</b> বা <b>ক্যাশ অন ডেলিভারি</b>তে।
                     </p>
-                    {lastOrder.emailed && (
+                    {lastOrder.emailed ? (
                       <p className="mt-2 font-bengali text-xs font-semibold text-brand">
                         📧 অর্ডারের সম্পূর্ণ বিবরণ দোকানের ইমেইলেও পাঠানো হয়েছে।
                       </p>
-                    )}
-                    {lastOrder.whatsapp ? (
-                      <>
-                        <p className="mt-1.5 font-bengali text-xs text-stone-warm">
-                          নিচের বোতামে ট্যাপ করে অর্ডারটি সরাসরি দোকানের হোয়াটসঅ্যাপে পাঠান — দ্রুত সার্ভিস পেতে সাহায্য করবে।
-                        </p>
-                        <a
-                          href={`https://wa.me/${lastOrder.whatsapp}?text=${encodeURIComponent(lastOrder.waText)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-3.5 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-br from-gold to-gold-deep px-4 py-3 font-bengali text-base font-extrabold text-white transition hover:brightness-105 active:scale-[.985]"
-                        >
-                          <Phone size={17} />
-                          হোয়াটসঅ্যাপে অর্ডার পাঠান
-                        </a>
-                      </>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={copyOrder}
-                        className="mt-3.5 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-br from-gold to-gold-deep px-4 py-3 font-bengali text-base font-extrabold text-white transition hover:brightness-105 active:scale-[.985]"
-                      >
-                        <Copy size={17} />
-                        অর্ডারের বিবরণ কপি করুন
-                      </button>
+                      <p className="mt-2 font-bengali text-xs font-semibold text-brand">
+                        🧾 অর্ডারটি দোকানের তালিকায় জমা হয়েছে — শীঘ্রই কল পাবেন।
+                      </p>
                     )}
+                    <button
+                      type="button"
+                      onClick={copyOrder}
+                      className="mt-3.5 flex w-full items-center justify-center gap-2 rounded-full border-[1.5px] border-gold/40 bg-white px-4 py-2.5 font-bengali text-sm font-bold text-gold-deep transition hover:border-gold hover:bg-[#fff8ea] active:scale-[.985]"
+                    >
+                      <Copy size={16} />
+                      অর্ডারের বিবরণ কপি করুন
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
