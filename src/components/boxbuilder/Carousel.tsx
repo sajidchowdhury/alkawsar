@@ -4,19 +4,26 @@
 // Replaces the old CSS scroll-snap track, which felt janky on touch and did
 // nothing for mouse users. This one is a transform track driven by
 // framer-motion:
-//   • pointer drag (touch AND mouse) with rubber-band edges
+//   • pointer drag (touch AND mouse) with rubber-band edges — the drag is
+//     armed manually so it only engages after DRAG_START_PX of real movement:
+//     a stationary press stays a *tap* (opens the photo modal, taps a size
+//     chip…) while a deliberate slide becomes a *drag* — and a drag never
+//     leaks its release-click into the cards underneath
 //   • momentum: on release the velocity projects forward, then springs to the
 //     nearest card — the flick-distance scales with how hard you swipe
 //   • trackpad horizontal wheel scrolling on desktop (native, non-passive)
 //   • arrows are ALWAYS visible (disabled at the ends, never hidden)
 //   • live dot index while dragging + an `onSettle` hook after the spring ends
-// Vertical page scrolling still works on touch (touch-action: pan-y), and a
-// drag never leaks a click into the cards (onClickCapture guard).
+// Vertical page scrolling still works on touch (touch-action: pan-y).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { animate, motion, useMotionValue } from "framer-motion";
+import { animate, motion, useDragControls, useMotionValue } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+/** Pointer must travel this far before a press becomes a drag (px). Below it
+ * the gesture is a tap, so card clicks (photo modal, size chips…) always win. */
+const DRAG_START_PX = 10;
 
 type CarouselProps = {
   count: number;
@@ -39,7 +46,9 @@ export default function Carousel({ count, index, onIndexChange, onSettle, ariaLa
   const trackRef = useRef<HTMLDivElement>(null);
   const x = useMotionValue(0);
   const [minX, setMinX] = useState(0);
-  const dragEndedAt = useRef(0); // click suppression window right after a drag
+  const dragJustEnded = useRef(false); // swallow exactly ONE click right after a real drag
+  const pressRef = useRef<{ x: number; y: number } | null>(null); // pointer position of the current press
+  const dragControls = useDragControls(); // drag is armed manually (see onPointerDown)
   const internalMove = useRef(false); // true while WE are moving the track (drag/arrow/wheel)
   const mounted = useRef(false);
   const wheelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -141,7 +150,6 @@ export default function Carousel({ count, index, onIndexChange, onSettle, ariaLa
       // glides triggered from outside also count as "settled on that card"
       onComplete: first ? undefined : () => settleRef.current?.(index),
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
   // live dot updates while the track moves
@@ -166,13 +174,18 @@ export default function Carousel({ count, index, onIndexChange, onSettle, ariaLa
   // ── momentum snap after a drag ──────────────────────────────────────────────
   const onDragEnd = useCallback(
     (_e: unknown, info: { offset: { x: number }; velocity: { x: number } }) => {
-      // swallow any click that this drag releases on a card (150ms window)
-      dragEndedAt.current = Date.now();
+      // swallow the click this drag is about to release on a card (consumed
+      // once, and any fresh pointerdown resets it — fast taps stay alive)
+      dragJustEnded.current = true;
       const m = measure();
       if (!m) return;
-      // project the flick: where would momentum coast to? (classic 0.2 factor)
+      // project the flick: where would momentum coast to? (classic 0.2 factor,
+      // PanSession velocity is px/s). NOTE: `projected` is a track offset in
+      // the SAME sign as x.get() — passing -projected here used to flip the
+      // whole projection, so every swipe settled BACK where it started and
+      // only the arrows could change cards.
       const projected = x.get() + info.velocity.x * 0.2;
-      const targetIdx = nearestIndex(m.kids, m.vpW, -projected);
+      const targetIdx = nearestIndex(m.kids, m.vpW, projected);
       const clampedIdx = Math.max(0, Math.min(m.kids.length - 1, targetIdx));
       goTo(clampedIdx, { onComplete: () => settleRef.current?.(clampedIdx) });
     },
@@ -221,13 +234,50 @@ export default function Carousel({ count, index, onIndexChange, onSettle, ariaLa
           dragConstraints={{ left: minX, right: 0 }}
           dragElastic={0.07}
           dragMomentum={false}
+          dragListener={false}
+          dragControls={dragControls}
+          onPointerDown={(e) => {
+            // a brand-new gesture always clears a stale suppression flag
+            dragJustEnded.current = false;
+            if (e.pointerType === "mouse" && e.button !== 0) return;
+            pressRef.current = { x: e.clientX, y: e.clientY };
+            // Arm the drag manually: framer tracks the pointer from here and
+            // only ACTUALLY starts dragging after DRAG_START_PX of movement.
+            // A press released before that never fires onDragEnd, so the
+            // card's own click (photo modal, size chip, …) still goes through
+            // — that's the clean tap-vs-drag split.
+            dragControls.start(e, { distanceThreshold: DRAG_START_PX });
+          }}
+          onPointerMove={(e) => {
+            // Watch the press distance OURSELVES: framer defers onDragStart/
+            // onDragEnd to its next render frame, which is AFTER the browser
+            // dispatches the release-click — too late to arm suppression from
+            // there. Measuring synchronously here means the flag is already
+            // set the moment a press grows into a drag.
+            const ps = pressRef.current;
+            if (!ps) return;
+            const dx = e.clientX - ps.x;
+            const dy = e.clientY - ps.y;
+            if (dx * dx + dy * dy >= DRAG_START_PX * DRAG_START_PX) {
+              dragJustEnded.current = true;
+              pressRef.current = null; // framer owns the gesture from here on
+            }
+          }}
+          onPointerUp={() => {
+            pressRef.current = null;
+          }}
+          onPointerCancel={() => {
+            pressRef.current = null;
+          }}
           onDragStart={() => {
             internalMove.current = true;
           }}
           onDragEnd={onDragEnd}
           onClickCapture={(e) => {
-            // a drag must never leak a click into the cards underneath
-            if (Date.now() - dragEndedAt.current < 150) {
+            // a drag must never leak its release-click into the cards
+            // underneath — swallow exactly one, then re-arm for the next tap
+            if (dragJustEnded.current) {
+              dragJustEnded.current = false;
               e.preventDefault();
               e.stopPropagation();
             }

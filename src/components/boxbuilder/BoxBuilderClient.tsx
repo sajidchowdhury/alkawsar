@@ -78,12 +78,14 @@ export default function BoxBuilderClient() {
   // date detail modal
   const [modalDate, setModalDate] = useState<PublicBoxDate | null>(null);
 
-  // carousels (packaging / dates): `Active` mirrors what's on screen (dots),
-  // `Nav` is the index we WANT centered — dots and remote picks drive it.
+  // carousels (packaging / dates / ribbons): `Active` mirrors what's on screen
+  // (dots), `Nav` is the index we WANT centered — dots and remote picks drive it.
   const [pkgActive, setPkgActive] = useState(0);
   const [pkgNav, setPkgNav] = useState(0);
   const [dateActive, setDateActive] = useState(0);
   const [dateNav, setDateNav] = useState(0);
+  const [ribbonActive, setRibbonActive] = useState(0);
+  const [ribbonNav, setRibbonNav] = useState(0);
   const [locating, setLocating] = useState(false);
   const [geo, setGeo] = useState<{ lat: number; lng: number } | null>(null);
 
@@ -321,6 +323,23 @@ export default function BoxBuilderClient() {
     [packages, pkgId]
   );
 
+  // ribbon picker is a slider too (index 0 = "রিবন লাগবে না") — tapping a card
+  // or letting the track settle on one both pick that ribbon
+  function selectRibbon(id: string) {
+    setRibbonId(id);
+    const ni = id === "" ? 0 : ribbons.findIndex((r) => r.id === id) + 1;
+    if (ni >= 0) setRibbonNav(ni);
+  }
+
+  const ribbonSettle = useCallback(
+    (i: number) => {
+      const id = i <= 0 ? "" : (ribbons[i - 1]?.id ?? "");
+      if (id !== ribbonId) setRibbonId(id);
+    },
+     
+    [ribbons, ribbonId]
+  );
+
   // pre-select the first package so the live box is never empty on arrival
   useEffect(() => {
     if (!pkgId && packages.length > 0) selectPackage(packages[0].id);
@@ -328,7 +347,7 @@ export default function BoxBuilderClient() {
   }, [packages]);
 
   function addToCart() {
-    if (!size || !pkg || !full) return;
+    if (!size || !pkg || !full || step !== 3) return;
     let items: BoxCartLine["items"];
     if (chamberMode) {
       const counts: Record<string, number> = {};
@@ -716,13 +735,6 @@ export default function BoxBuilderClient() {
             {/* step 1 — packaging: center-stage carousel, neighbours peek from the sides */}
             {step === 1 && (
               <div>
-                <h2 className="mb-3 mt-3.5 flex flex-wrap items-center gap-2.5 font-bengali text-lg font-bold">
-                  <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-gold text-sm font-bold text-white">
-                    {toBn(1)}
-                  </span>
-                  প্যাকেজিং বাছাই করুন
-                  <span className="font-bengali text-xs font-normal text-stone-warm">স্লাইড করে সব বাক্স দেখুন</span>
-                </h2>
                 <Carousel
                   count={packages.length}
                   index={Math.min(pkgNav, Math.max(0, packages.length - 1))}
@@ -814,14 +826,6 @@ export default function BoxBuilderClient() {
             {/* step 2 — dates: multi-card carousel, packaging chip always on top */}
             {step === 2 && (
               <div>
-                <h2 className="mb-2.5 mt-3.5 flex flex-wrap items-center gap-2.5 font-bengali text-lg font-bold">
-                  <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-gold text-sm font-bold text-white">
-                    {toBn(2)}
-                  </span>
-                  খেজুর বাছাই করুন
-                  <span className="font-bengali text-xs font-normal text-stone-warm">কেজিপ্রতি দাম · ছবিতে ক্লিক করে বড় করে দেখুন</span>
-                </h2>
-
                 {/* your packaging — always visible while picking dates */}
                 {pkg && size && (
                   <button
@@ -866,7 +870,7 @@ export default function BoxBuilderClient() {
                             aria-label={`${d.nameBn} বড় করে দেখুন`}
                             className="relative block h-[86px] w-full overflow-hidden rounded-lg bg-gradient-to-br from-[#f2e2c4] to-[#e2c793] transition hover:opacity-90"
                           >
-                            <img src={imgSrc} alt={d.nameBn} loading="lazy" className="h-full w-full object-cover" />
+                            <img src={imgSrc} alt={d.nameBn} loading="lazy" draggable={false} className="h-full w-full object-cover" />
                             {d.originBn && (
                               <span className="absolute left-1 top-1 rounded-md bg-white/85 px-1.5 py-0.5 text-[9px] font-bold text-[#8a6f4d] backdrop-blur-sm">
                                 {d.originBn}
@@ -939,13 +943,6 @@ export default function BoxBuilderClient() {
                   </>
                 )}
 
-                {size && !full && (
-                  <p className="mt-3 flex justify-center font-bengali text-xs text-stone-warm">
-                    {chamberMode
-                      ? `${toBn(Math.max(0, capUnits - units))}টি চেম্বার খালি আছে — খেজুর দিয়ে ভরান`
-                      : `${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} জায়গা বাকি — বক্স পূরণ করুন`}
-                  </p>
-                )}
                 {full && (
                   <p className="mt-3 flex justify-center font-bengali text-xs font-bold text-brand">
                     বক্স পূর্ণ ✓ — এখন রিবন ও কার্ড বাছুন (নিচের বোতামে)
@@ -954,27 +951,26 @@ export default function BoxBuilderClient() {
               </div>
             )}
 
-            {/* step 3 — ribbon & card */}
+            {/* step 3 — ribbon & card: ribbon cards slide exactly like the
+                packaging/dates carousels (drag, flick, arrows, dots) and the
+                card the track settles on becomes the chosen ribbon */}
             {step === 3 && (
               <div>
-                <h2 className="mb-3 mt-3.5 flex flex-wrap items-center gap-2.5 font-bengali text-lg font-bold">
-                  <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-gold text-sm font-bold text-white">
-                    {toBn(3)}
-                  </span>
-                  রিবন ও শুভেচ্ছা কার্ড
-                  <span className="font-bengali text-xs font-normal text-stone-warm">উপহার সাজানোর জন্য</span>
-                </h2>
                 <div className="rounded-2xl border border-gold/25 bg-linen p-4">
-                  <p className="mb-1 font-bengali text-sm font-bold">🎀 রিবন বাছাই করুন</p>
-                  <p className="mb-3 font-bengali text-xs text-stone-warm">
-                    রং দেখে রিবন বাছুন — চাপলেই নিচের লাইভ বক্সে রিবন বসে যাবে ✓
-                  </p>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <p className="mb-2 font-bengali text-sm font-bold">🎀 রিবন বাছাই করুন</p>
+                  <Carousel
+                    count={ribbons.length + 1}
+                    index={Math.min(ribbonNav, Math.max(0, ribbons.length))}
+                    onIndexChange={setRibbonActive}
+                    onSettle={ribbonSettle}
+                    ariaLabel="রিবন বাছাই"
+                    trackClassName="gap-2.5 px-[27%] py-1 sm:px-[34.5%] lg:px-[38.25%]"
+                  >
                     <button
                       type="button"
-                      onClick={() => setRibbonId("")}
+                      onClick={() => selectRibbon("")}
                       className={cn(
-                        "relative flex flex-col items-center gap-1 rounded-2xl border-2 bg-white p-2.5 transition",
+                        "relative flex w-[46cqw] shrink-0 flex-col items-center gap-1 rounded-2xl border-2 bg-white p-2.5 transition sm:w-[31cqw] lg:w-[23.5cqw]",
                         ribbonId === "" ? "border-gold bg-[#fff8ea] shadow-md shadow-gold/20" : "border-gold/25 hover:border-gold/60"
                       )}
                     >
@@ -983,7 +979,7 @@ export default function BoxBuilderClient() {
                           <Check size={12} />
                         </span>
                       )}
-                      <span className="flex h-14 w-full items-center justify-center rounded-xl bg-linen">
+                      <span className="flex h-16 w-full items-center justify-center rounded-xl bg-linen">
                         <RibbonSwatch none className="h-11 w-[68px]" />
                       </span>
                       <span className="font-bengali text-[12.5px] font-bold leading-tight">রিবন লাগবে না</span>
@@ -992,9 +988,9 @@ export default function BoxBuilderClient() {
                       <button
                         key={r.id}
                         type="button"
-                        onClick={() => setRibbonId(r.id)}
+                        onClick={() => selectRibbon(r.id)}
                         className={cn(
-                          "relative flex flex-col items-center gap-1 rounded-2xl border-2 bg-white p-2.5 transition",
+                          "relative flex w-[46cqw] shrink-0 flex-col items-center gap-1 rounded-2xl border-2 bg-white p-2.5 transition sm:w-[31cqw] lg:w-[23.5cqw]",
                           ribbonId === r.id ? "border-gold bg-[#fff8ea] shadow-md shadow-gold/20" : "border-gold/25 hover:border-gold/60"
                         )}
                       >
@@ -1003,7 +999,7 @@ export default function BoxBuilderClient() {
                             <Check size={12} />
                           </span>
                         )}
-                        <span className="flex h-14 w-full items-center justify-center rounded-xl bg-linen">
+                        <span className="flex h-16 w-full items-center justify-center rounded-xl bg-linen">
                           <RibbonSwatch color={r.color} className="h-11 w-[68px]" />
                         </span>
                         <span className="font-bengali text-[12.5px] font-bold leading-tight">{r.nameBn}</span>
@@ -1012,7 +1008,20 @@ export default function BoxBuilderClient() {
                         )}
                       </button>
                     ))}
-                  </div>
+                  </Carousel>
+                  {ribbons.length + 1 > 1 && (
+                    <div className="mt-2.5 flex items-center justify-center gap-1.5">
+                      {[{ id: "", nameBn: "রিবন লাগবে না" }, ...ribbons].map((r, i) => (
+                        <button
+                          key={`${r.id}-${i}`}
+                          type="button"
+                          aria-label={r.nameBn}
+                          onClick={() => setRibbonNav(i)}
+                          className={cn("h-2 rounded-full transition-all", i === ribbonActive ? "w-6 bg-gold" : "w-2 bg-gold/30 hover:bg-gold/60")}
+                        />
+                      ))}
+                    </div>
+                  )}
                   <p className="mb-2 mt-4 font-bengali text-sm font-bold">💌 শুভেচ্ছা কার্ডে কী লিখবেন? (ঐচ্ছিক)</p>
                   <textarea
                     rows={2}
@@ -1021,24 +1030,13 @@ export default function BoxBuilderClient() {
                     placeholder="যেমন: ঈদ মোবারক! আপনার জন্য দুয়া ও শুভেচ্ছা…"
                     className="w-full rounded-xl border-[1.5px] border-gold/30 bg-white p-3 font-bengali text-[15px] outline-none transition focus:border-gold"
                   />
-                  {config.ribbonCardFee > 0 && (
-                    <p className="mt-2 font-bengali text-xs text-stone-warm">
-                      🎀 রিবন বা 💌 কার্ড — যেকোনো সাজসজ্জায় মোট {money(config.ribbonCardFee)} খরচ। আমরা আপনার লেখাটি সুন্দর কার্ডে লিখে প্যাকেজের সাথে পাঠাব।
-                    </p>
-                  )}
                 </div>
-                {full ? (
-                  <p className="mt-3 flex justify-center font-bengali text-xs font-bold text-brand">
-                    কার্টে যোগানোর জন্য প্রস্তুত ✓ — নিচের "কার্টে যোগ করুন" বোতামে চাপুন
+                {!full && size && (
+                  <p className="mt-3 flex justify-center font-bengali text-xs text-stone-warm">
+                    {chamberMode
+                      ? `${toBn(Math.max(0, capUnits - units))}টি চেম্বার বাকি — আগে বক্স পূরণ করুন`
+                      : `${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} বাকি — আগে বক্স পূরণ করুন`}
                   </p>
-                ) : (
-                  size && (
-                    <p className="mt-3 flex justify-center font-bengali text-xs text-stone-warm">
-                      {chamberMode
-                        ? `${toBn(Math.max(0, capUnits - units))}টি চেম্বার বাকি — আগে বক্স পূরণ করুন`
-                        : `${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} বাকি — আগে বক্স পূরণ করুন`}
-                    </p>
-                  )
                 )}
               </div>
             )}
@@ -1168,24 +1166,29 @@ export default function BoxBuilderClient() {
                     <p className="pt-0.5 text-xs text-stone-warm">🚚 ডেলিভারি চার্জ (মোট ওজন অনুযায়ী) — কার্টে যোগ হবে</p>
                   </div>
 
+                  {/* the cart button only unlocks on step 3 — a full box is not
+                      enough, the user must pass the ribbon/card step first
+                      (choosing "রিবন লাগবে না" there satisfies it) */}
                   <button
                     type="button"
-                    disabled={!full}
+                    disabled={!full || step !== 3}
                     onClick={addToCart}
                     className={cn(
                       "mt-3 block w-full rounded-full px-4 py-3 font-bengali text-base font-extrabold text-white transition",
-                      full ? "bg-gradient-to-br from-gold to-gold-deep hover:brightness-105 active:scale-[.985]" : "bg-[#d8cbb4] text-[#8a7c66]"
+                      full && step === 3 ? "bg-gradient-to-br from-gold to-gold-deep hover:brightness-105 active:scale-[.985]" : "bg-[#d8cbb4] text-[#8a7c66]"
                     )}
                   >
-                    {full
+                    {full && step === 3
                       ? `কার্টে যোগ করুন · ${money(boxTotal)}`
-                      : units > 0
-                        ? chamberMode
-                          ? `আরও ${toBn(capUnits - units)} চেম্বার যোগ করে পূরণ করুন`
-                          : `আরও ${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} যোগ করে পূরণ করুন`
-                        : chamberMode
-                          ? "খেজুর যোগ করে চেম্বার ভরান"
-                          : "খেজুর যোগ করে বক্স ভরান"}
+                      : full
+                        ? "প্রথমে ধাপ ৩ এ যান — রিবন ও কার্ড বাছুন →"
+                        : units > 0
+                          ? chamberMode
+                            ? `আরও ${toBn(capUnits - units)} চেম্বার যোগ করে পূরণ করুন`
+                            : `আরও ${weightLabelBn(Math.max(0, capKg - filledKg), toBn)} যোগ করে পূরণ করুন`
+                          : chamberMode
+                            ? "খেজুর যোগ করে চেম্বার ভরান"
+                            : "খেজুর যোগ করে বক্স ভরান"}
                   </button>
                   <p className="mt-2.5 text-center font-bengali text-xs text-stone-warm">
                     বিকাশ বা ক্যাশ অন ডেলিভারি — সব কিছু ফোনে কথা বলে নিশ্চিত করা হয়।
